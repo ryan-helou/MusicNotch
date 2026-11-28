@@ -34,7 +34,7 @@ enum Layout {
 
     /// Height of the open player below the notch strip.
     static var expandedBodyHeight: CGFloat {
-        8 + bigArt + (settings.showProgress ? 30 : 0) + 6 + 44 + 12
+        8 + bigArt + (settings.showProgress ? 30 : 0) + 6 + 44 + (settings.showVolume ? 30 : 0) + 12
     }
 
     static func size(_ mode: IslandMode, notch: CGSize, hasTrack: Bool) -> CGSize {
@@ -54,7 +54,7 @@ enum Layout {
     /// The biggest the island can get with any setting, so the window never needs resizing mid-animation.
     static func windowSize(notch: CGSize) -> CGSize {
         let w = max(410 * IslandSize.large.scale, notch.width + 150) + 28
-        let h = notch.height + 8 + 72 * IslandSize.large.scale + 30 + 62
+        let h = notch.height + 8 + 72 * IslandSize.large.scale + 30 + 62 + 30
         return CGSize(width: w + 2 * margin, height: h + margin)
     }
 }
@@ -128,6 +128,15 @@ final class NotchWindowController {
         if let l = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: {
             moved($0); return $0
         }) { monitors.append(l) }
+        // Scroll over the open island to change volume. Wheel or fingers up = louder,
+        // whatever the natural-scrolling setting.
+        if let sc = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in
+            guard let self, self.settings.scrollVolume, self.state.isExpanded else { return e }
+            let raw = e.isDirectionInvertedFromDevice ? -e.scrollingDeltaY : e.scrollingDeltaY
+            let step = e.hasPreciseScrollingDeltas ? 0.004 : 0.04
+            self.player.setVolume(self.player.volume + raw * step)
+            return nil
+        }) { monitors.append(sc) }
         // Global clicks land outside the open island (or on the closed one, which passes clicks through).
         if let c = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] e in
             self?.globalClick(e)

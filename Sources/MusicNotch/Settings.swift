@@ -87,6 +87,12 @@ enum IslandStyle: String, Codable, CaseIterable, Identifiable {
     var label: String { rawValue.capitalized }
 }
 
+enum VolumeTarget: String, Codable, CaseIterable, Identifiable {
+    case app, system
+    var id: Self { self }
+    var label: String { self == .app ? "Music app" : "Whole Mac" }
+}
+
 enum BarsColor: String, Codable, CaseIterable, Identifiable {
     case accent, white
     var id: Self { self }
@@ -154,11 +160,17 @@ final class Settings: ObservableObject, @unchecked Sendable {
     @Published var showProgress: Bool = Settings.load("showProgress", true) { didSet { save("showProgress", showProgress) } }
     @Published var showTimes: Bool = Settings.load("showTimes", true) { didSet { save("showTimes", showTimes) } }
     @Published var showSource: Bool = Settings.load("showSource", true) { didSet { save("showSource", showSource) } }
+    @Published var showVolume: Bool = Settings.load("showVolume", false) { didSet { save("showVolume", showVolume) } }
+    @Published var volumeTarget: VolumeTarget = Settings.load("volumeTarget", .app) { didSet { save("volumeTarget", volumeTarget) } }
+    @Published var scrollVolume: Bool = Settings.load("scrollVolume", true) { didSet { save("scrollVolume", scrollVolume) } }
 
     /// Presets you saved yourself.
     @Published var userPresets: [Preset] = Settings.load("userPresets", []) { didSet { save("userPresets", userPresets) } }
 
     func resetAll() {
+        showVolume = false
+        volumeTarget = .app
+        scrollVolume = true
         islandStyle = .glass
         glassTint = true
         glassDarkness = 0.3

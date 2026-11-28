@@ -282,6 +282,11 @@ struct SettingsView: View {
                 PillPicker(selection: $settings.barsColor,
                            options: [(.accent, "Accent", nil), (.white, "White", nil)])
             }
+            GlassCard("Volume", icon: "speaker.wave.2") {
+                PillPicker(selection: $settings.volumeTarget,
+                           options: VolumeTarget.allCases.map { ($0, $0.label, nil) })
+                ToggleRow("Scroll on the island to change it", isOn: $settings.scrollVolume)
+            }
             GlassCard("When nothing plays", icon: "moon.zzz") {
                 ToggleRow("Hide the island", isOn: $settings.hideWhenIdle)
             }
@@ -293,6 +298,7 @@ struct SettingsView: View {
                     ToggleRow("Times", isOn: $settings.showTimes)
                 }
                 ToggleRow("Source app", caption: "Spotify or Music", isOn: $settings.showSource)
+                ToggleRow("Volume slider", caption: "Click the speaker to mute", isOn: $settings.showVolume)
                 ToggleRow("Click cover to open the app", isOn: $settings.coverOpensApp)
             }
         }

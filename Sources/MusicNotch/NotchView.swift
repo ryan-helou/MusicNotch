@@ -273,6 +273,11 @@ private struct ExpandedContent: View {
                 .help("Music Notch settings")
             }
             .padding(.top, 6)
+
+            if settings.showVolume {
+                VolumeRow(player: player, accent: Color(nsColor: settings.accent(artwork: player.accent)))
+                    .padding(.top, 4)
+            }
         }
     }
 
@@ -540,4 +545,58 @@ struct BehindWindowBlur: NSViewRepresentable {
         return v
     }
     func updateNSView(_ v: NSVisualEffectView, context: Context) { v.material = material }
+}
+
+/// Speaker, slider, speaker. Click the speaker to mute and click again to restore.
+private struct VolumeRow: View {
+    @ObservedObject var player: NowPlayingModel
+    let accent: Color
+    @State private var beforeMute: Double?
+    @State private var dragging = false
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                if player.volume > 0.01 { beforeMute = player.volume; player.setVolume(0) }
+                else { player.setVolume(beforeMute ?? 0.5); beforeMute = nil }
+            } label: {
+                Image(systemName: player.volume < 0.01 ? "speaker.slash.fill" : "speaker.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 18)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(PressStyle())
+            .help(player.volume < 0.01 ? "Unmute" : "Mute")
+
+            GeometryReader { geo in
+                let active = dragging || hovering
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.16))
+                    Capsule().fill(accent).frame(width: max(0, geo.size.width * player.volume))
+                    Circle().fill(.white)
+                        .frame(width: 11, height: 11)
+                        .shadow(color: .black.opacity(0.4), radius: 2)
+                        .offset(x: geo.size.width * player.volume - 5.5)
+                        .scaleEffect(active ? 1 : 0.01)
+                        .opacity(active ? 1 : 0)
+                }
+                .frame(height: active ? 6 : 4)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { dragging = true; player.setVolume($0.location.x / geo.size.width) }
+                    .onEnded { _ in dragging = false })
+                .animation(.spring(response: 0.25, dampingFraction: 0.75), value: active)
+            }
+            .frame(height: 16)
+            .onHover { hovering = $0 }
+
+            Image(systemName: "speaker.wave.3.fill", variableValue: player.volume)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 22)
+        }
+        .foregroundStyle(.white.opacity(0.55))
+        .padding(.horizontal, 2)
+    }
 }

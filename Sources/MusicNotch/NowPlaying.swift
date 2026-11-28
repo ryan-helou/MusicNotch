@@ -128,6 +128,31 @@ final class ScriptBridge: @unchecked Sendable {
         }
     }
 
+    private static func volumeTarget(_ source: Source?, _ target: VolumeTarget) -> String? {
+        if target == .system { return nil }
+        return source?.appName
+    }
+
+    /// 0...100, or nil if it couldn't be read.
+    func volume(of source: Source?, target: VolumeTarget, completion: @escaping @Sendable (Int?) -> Void) {
+        queue.async {
+            let script = Self.volumeTarget(source, target).map { "tell application \"\($0)\" to sound volume" }
+                ?? "output volume of (get volume settings)"
+            let (desc, _) = self.run(script)
+            completion(desc.map { Int($0.int32Value) })
+        }
+    }
+
+    func setVolume(_ value: Int, on source: Source?, target: VolumeTarget, completion: @escaping @Sendable () -> Void) {
+        queue.async {
+            let v = min(max(value, 0), 100)
+            let script = Self.volumeTarget(source, target).map { "tell application \"\($0)\" to set sound volume to \(v)" }
+                ?? "set volume output volume \(v)"
+            _ = self.run(script)
+            completion()
+        }
+    }
+
     func send(_ command: CommandKind, to source: Source, completion: @escaping @Sendable () -> Void) {
         queue.async {
             _ = self.run("tell application \"\(source.appName)\" to \(command.appleScript)")
@@ -162,6 +187,11 @@ final class NowPlayingModel: ObservableObject {
     @Published private(set) var accent: NSColor = .white
     /// Bumps each time the song changes to a different one (drives the "peek" animation).
     @Published private(set) var trackChangeID = 0
+    /// 0...1 for whichever volume the settings point at (music app or whole Mac).
+    @Published private(set) var volume: Double = 0.5
+    private var volumeTouched = Date.distantPast
+    private var volumeInFlight = false
+    private var pendingVolume: Double?
 
     private var position: Double = 0
     private var positionDate = Date()
@@ -224,6 +254,7 @@ final class NowPlayingModel: ObservableObject {
         position = pick.position
         positionDate = Date()
         loadArtworkIfNeeded(pick)
+        if Settings.shared.showVolume || Settings.shared.scrollVolume { refreshVolume() }
     }
 
     private func loadArtworkIfNeeded(_ snap: Snapshot) {
@@ -258,6 +289,40 @@ final class NowPlayingModel: ObservableObject {
         bridge.send(command, to: source) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 MainActor.assumeIsolated { [weak self] in self?.refresh() }
+            }
+        }
+    }
+
+    func setVolume(_ value: Double) {
+        volume = min(max(value, 0), 1)
+        volumeTouched = Date()
+        pendingVolume = volume
+        flushVolume()
+    }
+
+    /// Sends only the latest value; a fast drag would otherwise queue dozens of AppleScript calls.
+    private func flushVolume() {
+        guard !volumeInFlight, let v = pendingVolume else { return }
+        let target = Settings.shared.volumeTarget
+        guard target == .system || source != nil else { return }
+        pendingVolume = nil
+        volumeInFlight = true
+        bridge.setVolume(Int((v * 100).rounded()), on: source, target: target) {
+            Task { @MainActor [weak self] in
+                self?.volumeInFlight = false
+                self?.flushVolume()
+            }
+        }
+    }
+
+    private func refreshVolume() {
+        // Don't let a poll yank the slider back while you're dragging it.
+        guard Date().timeIntervalSince(volumeTouched) > 1.5 else { return }
+        bridge.volume(of: source, target: Settings.shared.volumeTarget) { value in
+            Task { @MainActor [weak self] in
+                guard let self, let value, Date().timeIntervalSince(self.volumeTouched) > 1.5 else { return }
+                let v = Double(value) / 100
+                if abs(v - self.volume) > 0.005 { self.volume = v }
             }
         }
     }
