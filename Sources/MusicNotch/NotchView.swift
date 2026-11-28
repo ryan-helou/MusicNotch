@@ -51,22 +51,23 @@ private extension AnyTransition {
     }
 }
 
-private enum Metrics {
-    static let padding: CGFloat = 22
-    static let bigArt: CGFloat = 72
-    static let barsWidth: CGFloat = 18
-}
+private typealias Metrics = Layout
 
 struct NotchView: View {
     @ObservedObject var player: NowPlayingModel
     @ObservedObject var state: NotchState
+    @ObservedObject private var settings = Settings.shared
 
     private var notch: CGSize { state.notchSize }
     private var mode: IslandMode { state.mode }
     private var hasTrack: Bool { player.track != nil }
     private var size: CGSize { Layout.size(mode, notch: notch, hasTrack: hasTrack) }
     private var top: CGFloat { Layout.radii(mode).top }
-    private var accent: Color { Color(nsColor: player.accent) }
+    private var accent: Color { Color(nsColor: settings.accent(artwork: player.accent)) }
+    private var barsColor: Color { settings.barsColor == .accent ? accent : .white }
+    private var showCover: Bool { mode == .expanded || settings.collapsedCover }
+    private var showBars: Bool { mode == .expanded ? settings.expandedBars : settings.collapsedBars }
+    private var hiddenIdle: Bool { mode == .collapsed && !hasTrack && settings.hideWhenIdle }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -92,26 +93,33 @@ struct NotchView: View {
             // so the cover visibly grows out of the notch instead of cross-fading.
             if hasTrack {
                 Artwork(image: player.artwork, size: artFrame.width,
-                        corner: mode == .expanded ? 14 : 5,
-                        glow: mode == .expanded ? accent : nil)
+                        corner: mode == .expanded ? 14 * Layout.scale : 5,
+                        glow: mode == .expanded && settings.glow ? accent : nil)
                     .scaleEffect(mode == .expanded && !player.isPlaying ? 0.92 : 1)
+                    .opacity(showCover ? 1 : 0)
                     .position(x: artFrame.midX, y: artFrame.midY)
-                    .onTapGesture { player.openSourceApp() }
-                    .help(mode == .expanded ? "Open \(player.source?.appName ?? "app")" : "")
+                    .onTapGesture { if settings.coverOpensApp { player.openSourceApp() } }
+                    .help(mode == .expanded && settings.coverOpensApp ? "Open \(player.source?.appName ?? "app")" : "")
 
-                Bars(isPlaying: player.isPlaying, height: barsCenter.height, color: accent)
+                Bars(isPlaying: player.isPlaying, height: barsCenter.height, color: barsColor)
                     .frame(width: Metrics.barsWidth)
+                    .opacity(showBars ? 1 : 0)
                     .position(x: barsCenter.x, y: barsCenter.y)
                     .allowsHitTesting(false)
             }
         }
         .frame(width: size.width, height: size.height)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(Layout.openSpring, value: hasTrack)
+        .animation(settings.openSpring, value: hasTrack)
         .animation(.spring(response: 0.4, dampingFraction: 0.7), value: player.isPlaying)
         .animation(.easeInOut(duration: 0.6), value: player.accent)
+        .opacity(hiddenIdle ? 0 : 1)
+        .animation(.easeInOut(duration: 0.3), value: hiddenIdle)
+        .fontDesign(settings.textStyle.design)
         .environment(\.colorScheme, .dark)
         .contextMenu {
+            Button("Settings…") { SettingsWindowController.shared.show() }
+            Divider()
             Button("Quit Music Notch") { NSApp.terminate(nil) }
         }
     }
@@ -123,11 +131,12 @@ struct NotchView: View {
             .fill(.black)
             .overlay {
                 // A soft wash of the cover's colour behind the expanded player.
-                RadialGradient(colors: [accent.opacity(0.32), accent.opacity(0.08), .clear],
+                RadialGradient(colors: [accent.opacity(0.32 * settings.glowStrength),
+                                        accent.opacity(0.08 * settings.glowStrength), .clear],
                                center: UnitPoint(x: artFrame.midX / max(size.width, 1),
                                                  y: artFrame.midY / max(size.height, 1)),
                                startRadius: 0, endRadius: 260)
-                    .opacity(mode == .expanded && hasTrack ? 1 : 0)
+                    .opacity(mode == .expanded && hasTrack && settings.glow ? 1 : 0)
                     .clipShape(shape)
             }
             .shadow(color: .black.opacity(mode == .collapsed ? 0 : 0.5), radius: 16, y: 6)
@@ -154,7 +163,8 @@ struct NotchView: View {
             let inset: CGFloat = mode == .peek ? 10 : 0
             return (size.width - top - inset - wing / 2, notch.height / 2, (notch.height - 10) * 0.6)
         case .expanded:
-            return (size.width - top - Metrics.padding - Metrics.barsWidth / 2, notch.height + 8 + 18, 18)
+            return (size.width - top - Metrics.padding - Metrics.barsWidth / 2,
+                    notch.height + 8 + 18 * Layout.scale, 18 * Layout.scale)
         }
     }
 }
@@ -187,6 +197,7 @@ private struct PeekContent: View {
 
 private struct ExpandedContent: View {
     @ObservedObject var player: NowPlayingModel
+    @ObservedObject private var settings = Settings.shared
     let notchHeight: CGFloat
 
     var body: some View {
@@ -208,16 +219,21 @@ private struct ExpandedContent: View {
             HStack(spacing: 14) {
                 Color.clear.frame(width: Metrics.bigArt, height: Metrics.bigArt)
                 VStack(alignment: .leading, spacing: 3) {
-                    Marquee(text: track.title, font: .system(size: 15, weight: .semibold), color: .white)
-                    Marquee(text: track.artist, font: .system(size: 13), color: .white.opacity(0.6))
-                    SourceLabel(player: player).padding(.top, 3)
+                    Marquee(text: track.title, font: .system(size: 15 * Layout.scale, weight: .semibold),
+                            color: .white)
+                    Marquee(text: track.artist, font: .system(size: 13 * Layout.scale),
+                            color: .white.opacity(0.6))
+                    if settings.showSource { SourceLabel(player: player).padding(.top, 3) }
                 }
-                Color.clear.frame(width: Metrics.barsWidth)
+                Color.clear.frame(width: settings.expandedBars ? Metrics.barsWidth : 0)
             }
             .frame(height: Metrics.bigArt)
 
-            Scrubber(player: player, duration: track.duration)
-                .padding(.top, 14)
+            if settings.showProgress {
+                Scrubber(player: player, duration: track.duration, showTimes: settings.showTimes,
+                         accent: Color(nsColor: settings.accent(artwork: player.accent)))
+                    .padding(.top, 14)
+            }
 
             HStack(spacing: 34) {
                 ControlButton(symbol: "backward.fill", size: 18) { player.send(.previous) }
@@ -225,6 +241,18 @@ private struct ExpandedContent: View {
                     player.send(.playPause)
                 }
                 ControlButton(symbol: "forward.fill", size: 18) { player.send(.next) }
+            }
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+                Button { SettingsWindowController.shared.show() } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.35))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .help("Music Notch settings")
             }
             .padding(.top, 6)
         }
@@ -272,6 +300,8 @@ private struct SourceLabel: View {
 private struct Scrubber: View {
     @ObservedObject var player: NowPlayingModel
     let duration: Double
+    var showTimes = true
+    var accent: Color = .white
     @State private var dragFraction: Double?
     @State private var hovering = false
 
@@ -281,11 +311,11 @@ private struct Scrubber: View {
             let fraction = duration > 0 ? pos / duration : 0
             let active = hovering || dragFraction != nil
             HStack(spacing: 10) {
-                Text(Self.format(pos)).frame(width: 34, alignment: .trailing)
+                if showTimes { Text(Self.format(pos)).frame(width: 34, alignment: .trailing) }
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.16))
-                        Capsule().fill(Color(nsColor: player.accent))
+                        Capsule().fill(accent)
                             .frame(width: max(0, geo.size.width * fraction))
                         Circle().fill(.white)
                             .frame(width: 11, height: 11)
@@ -305,7 +335,7 @@ private struct Scrubber: View {
                         })
                 }
                 .frame(height: 16)
-                Text(Self.format(duration)).frame(width: 34, alignment: .leading)
+                if showTimes { Text(Self.format(duration)).frame(width: 34, alignment: .leading) }
             }
             .font(.system(size: 11, weight: .medium).monospacedDigit())
             .foregroundStyle(.white.opacity(0.5))

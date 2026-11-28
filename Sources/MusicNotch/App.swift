@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 @main
 enum MusicNotchApp {
@@ -15,14 +16,52 @@ enum MusicNotchApp {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let player = NowPlayingModel()
     private var notch: NotchWindowController?
+    private var statusItem: NSStatusItem?
+    private var bag: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        SettingsWindowController.shared.player = player
         notch = NotchWindowController(player: player)
         player.start()
+        setUpStatusItem()
+
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.notch?.reposition() }
         }
+        if CommandLine.arguments.contains("--settings") {
+            // Give launch a beat to finish, or the window opens behind everything.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.openSettings() }
+        }
     }
+
+    /// Opening the app again (Finder, Spotlight) while it runs brings up Settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return false
+    }
+
+    private func setUpStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Music Notch")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Music Notch", action: #selector(quit), keyEquivalent: "q").target = self
+        item.menu = menu
+        statusItem = item
+
+        item.isVisible = Settings.shared.showMenuBarIcon
+        Settings.shared.objectWillChange.receive(on: RunLoop.main)
+            .sink { [weak self] in self?.statusItem?.isVisible = Settings.shared.showMenuBarIcon }
+            .store(in: &bag)
+    }
+
+    @objc private func openSettings() {
+        notch?.collapse()
+        SettingsWindowController.shared.show()
+    }
+
+    @objc private func quit() { NSApp.terminate(nil) }
 }

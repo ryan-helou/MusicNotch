@@ -190,7 +190,13 @@ final class NowPlayingModel: ObservableObject {
     }
 
     func refresh() {
-        let running = Source.allCases.filter(\.isRunning)
+        let running = Source.allCases.filter { source in
+            switch Settings.shared.source {
+            case .automatic: source.isRunning
+            case .spotify: source == .spotify && source.isRunning
+            case .music: source == .music && source.isRunning
+            }
+        }
         guard !running.isEmpty else { apply(nil, denied: false); return }
         bridge.poll(running) { snaps, denied in
             Task { @MainActor [weak self] in self?.apply(snaps, denied: denied) }

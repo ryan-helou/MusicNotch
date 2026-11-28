@@ -7,7 +7,10 @@ A Dynamic Island for the Mac. The notch at the top of your screen turns into a l
 - Live progress bar
 - Click the album art to jump to the app
 - Works on Macs without a notch too (a black island at the top of the screen)
-- No Dock icon, no menu bar clutter
+- Peeks the new song's name when the track changes
+- Drag the progress bar to seek
+- Fully customizable: colors, size, roundness, fonts, animation speed and bounce, hover or click to open, delays, what shows in each state, which display, which music app
+- No Dock icon; an optional menu bar icon for Settings and Quit
 
 Work in progress. More widgets are coming to the island.
 
@@ -17,7 +20,7 @@ Work in progress. More widgets are coming to the island.
 ./build.sh
 ```
 
-Builds, installs to `~/Applications` and launches. The first time, macOS asks to let Music Notch control Spotify / Music; click OK. Right-click the open island to quit.
+Builds, installs to `~/Applications` and launches. The first time, macOS asks to let Music Notch control Spotify / Music; click OK. Open Settings from the gear in the island, the menu bar icon, right-clicking the island, or by opening the app again.
 
 ## How it works
 
