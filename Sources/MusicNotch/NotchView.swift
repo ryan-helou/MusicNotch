@@ -169,7 +169,7 @@ struct NotchView: View {
             let inset: CGFloat = mode == .peek ? 10 : 0
             return CGRect(x: top + inset + (wing - a) / 2, y: 5, width: a, height: a)
         case .expanded:
-            return CGRect(x: top + Metrics.padding, y: notch.height + 8,
+            return CGRect(x: top + Metrics.padding, y: Layout.contentTop(notch.height),
                           width: Metrics.bigArt, height: Metrics.bigArt)
         }
     }
@@ -182,7 +182,7 @@ struct NotchView: View {
             return (size.width - top - inset - wing / 2, notch.height / 2, (notch.height - 10) * 0.6)
         case .expanded:
             return (size.width - top - Metrics.padding - Metrics.barsWidth / 2,
-                    notch.height + 8 + 18 * Layout.scale, 18 * Layout.scale)
+                    Layout.contentTop(notch.height) + 16 * Layout.scale, 18 * Layout.scale)
         }
     }
 }
@@ -220,7 +220,7 @@ private struct ExpandedContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: notchHeight + 8)  // the strip hidden behind the camera
+            Color.clear.frame(height: Layout.contentTop(notchHeight))  // skips the camera strip when there is one
             if let track = player.track {
                 playing(track)
             } else if player.needsPermission {
@@ -250,7 +250,7 @@ private struct ExpandedContent: View {
             if settings.showProgress {
                 Scrubber(player: player, duration: track.duration, showTimes: settings.showTimes,
                          accent: Color(nsColor: settings.accent(artwork: player.accent)))
-                    .padding(.top, 14)
+                    .padding(.top, 10)
             }
 
             HStack(spacing: 34) {
@@ -272,7 +272,7 @@ private struct ExpandedContent: View {
                 .buttonStyle(PressStyle())
                 .help("Music Notch settings")
             }
-            .padding(.top, 6)
+            .padding(.top, 2)
 
             if settings.showVolume {
                 VolumeRow(player: player, accent: Color(nsColor: settings.accent(artwork: player.accent)))
@@ -401,7 +401,7 @@ private struct ControlButton: View {
                 .foregroundStyle(.white)
                 .contentTransition(.symbolEffect(.replace.downUp))
                 .symbolEffect(.bounce, value: wide ? 0 : taps)
-                .frame(width: wide ? 52 : 44, height: 44)
+                .frame(width: wide ? 50 : 42, height: 38)
                 .background(Circle().fill(.white.opacity(hovering ? 0.12 : 0)))
                 .contentShape(Circle())
         }

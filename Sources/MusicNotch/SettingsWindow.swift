@@ -814,5 +814,6 @@ private struct HeroPreview: View {
         guard let screen else { return }
         state.notchSize = NotchWindowController.notchSize(of: screen, widthPercent: settings.pillWidthPercent)
         state.hasNotch = screen.safeAreaInsets.top > 0
+        Layout.hasCamera = state.hasNotch
     }
 }

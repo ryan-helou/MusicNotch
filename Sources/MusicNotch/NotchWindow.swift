@@ -14,7 +14,13 @@ enum Layout {
     private static var settings: Settings { .shared }
 
     static var scale: CGFloat { settings.size.scale }
-    static var bigArt: CGFloat { 72 * scale }
+    static var bigArt: CGFloat { 64 * scale }
+
+    /// Whether the island's screen has a real camera notch. Without one there's no dead band to skip.
+    static var hasCamera = false
+
+    /// Where the open player's content starts: below the camera on a notched Mac, near the top otherwise.
+    static func contentTop(_ notchHeight: CGFloat) -> CGFloat { hasCamera ? notchHeight + 6 : 12 }
     static let padding: CGFloat = 22
     static let barsWidth: CGFloat = 18
 
@@ -34,7 +40,7 @@ enum Layout {
 
     /// Height of the open player below the notch strip.
     static var expandedBodyHeight: CGFloat {
-        8 + bigArt + (settings.showProgress ? 30 : 0) + 6 + 44 + (settings.showVolume ? 30 : 0) + 12
+        bigArt + (settings.showProgress ? 26 : 0) + 2 + 38 + (settings.showVolume ? 26 : 0) + 10
     }
 
     static func size(_ mode: IslandMode, notch: CGSize, hasTrack: Bool) -> CGSize {
@@ -47,14 +53,14 @@ enum Layout {
             return CGSize(width: notch.width + wings + 90 + 2 * top, height: notch.height + 30)
         case .expanded:
             return CGSize(width: max(410 * scale, notch.width + 150) + 2 * top,
-                          height: notch.height + expandedBodyHeight)
+                          height: contentTop(notch.height) + expandedBodyHeight)
         }
     }
 
     /// The biggest the island can get with any setting, so the window never needs resizing mid-animation.
     static func windowSize(notch: CGSize) -> CGSize {
         let w = max(410 * IslandSize.large.scale, notch.width + 150) + 28
-        let h = notch.height + 8 + 72 * IslandSize.large.scale + 30 + 62 + 30
+        let h = notch.height + 6 + 64 * IslandSize.large.scale + 26 + 2 + 38 + 26 + 10
         return CGSize(width: w + 2 * margin, height: h + margin)
     }
 }
@@ -166,6 +172,7 @@ final class NotchWindowController {
         let notch = Self.notchSize(of: target, widthPercent: settings.pillWidthPercent)
         if state.notchSize != notch { state.notchSize = notch }
         let notched = target.safeAreaInsets.top > 0
+        Layout.hasCamera = notched
         if state.hasNotch != notched { state.hasNotch = notched }
 
         let size = Layout.windowSize(notch: notch)
