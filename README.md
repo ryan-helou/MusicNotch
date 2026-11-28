@@ -21,7 +21,11 @@ A Dynamic Island for the Mac. The notch at the top of your screen turns into a l
 
 Work in progress. More widgets are coming to the island.
 
-<p align="center"><img src="docs/settings.png" width="640" alt="Settings: live preview, presets, and tabs for look, feel, content and general"></p>
+## Make it yours
+
+Pick a preset and every option changes at once, or tune anything yourself and save it as your own.
+
+<p align="center"><img src="docs/presets.gif" width="600" alt="Clicking through presets: Neon, Minimal, Aurora, Soft and Classic, with the live preview changing each time"></p>
 
 ## Install
 
