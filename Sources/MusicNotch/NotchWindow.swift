@@ -211,8 +211,10 @@ final class NotchWindowController {
         if pinExpanded { return }
         let mouse = NSEvent.mouseLocation
         if state.isExpanded {
-            if islandRect(.expanded).insetBy(dx: -10, dy: -10).contains(mouse) {
+            if islandRect(.expanded).insetBy(dx: -2, dy: -2).contains(mouse) {
                 collapseWork?.cancel(); collapseWork = nil
+            } else if settings.closeDelay < 0.01 {
+                setMode(.collapsed)  // no delay set: close the moment the cursor leaves
             } else if collapseWork == nil {
                 let work = DispatchWorkItem { [weak self] in
                     self?.collapseWork = nil

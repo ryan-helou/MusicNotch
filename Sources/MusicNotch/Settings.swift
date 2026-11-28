@@ -127,7 +127,7 @@ final class Settings: ObservableObject, @unchecked Sendable {
     // Behaviour
     @Published var openTrigger: OpenTrigger = Settings.load("openTrigger", .hover) { didSet { save("openTrigger", openTrigger) } }
     @Published var hoverDelay: Double = Settings.load("hoverDelay", 0.0) { didSet { save("hoverDelay", hoverDelay) } }
-    @Published var closeDelay: Double = Settings.load("closeDelay", 0.25) { didSet { save("closeDelay", closeDelay) } }
+    @Published var closeDelay: Double = Settings.load("closeDelay", 0.0) { didSet { save("closeDelay", closeDelay) } }
     @Published var peekEnabled: Bool = Settings.load("peekEnabled", true) { didSet { save("peekEnabled", peekEnabled) } }
     @Published var peekDuration: Double = Settings.load("peekDuration", 3.0) { didSet { save("peekDuration", peekDuration) } }
     @Published var haptics: Bool = Settings.load("haptics", true) { didSet { save("haptics", haptics) } }
@@ -183,7 +183,7 @@ final class Settings: ObservableObject, @unchecked Sendable {
         source = .automatic
         openTrigger = .hover
         hoverDelay = 0.0
-        closeDelay = 0.25
+        closeDelay = 0.0
         peekEnabled = true
         peekDuration = 3.0
         haptics = true
@@ -225,7 +225,7 @@ final class Settings: ObservableObject, @unchecked Sendable {
     }
 
     var closeSpring: Animation {
-        .spring(response: 0.36 * animationSpeed.factor, dampingFraction: 0.9)
+        .spring(response: 0.28 * animationSpeed.factor, dampingFraction: 1)
     }
 
     func accent(artwork: NSColor) -> NSColor {

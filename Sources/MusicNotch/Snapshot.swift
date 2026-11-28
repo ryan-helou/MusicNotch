@@ -6,7 +6,7 @@ import AppKit
 struct SettingsSnapshot: Codable, Equatable {
     var openTrigger: OpenTrigger = .hover
     var hoverDelay: Double = 0.0
-    var closeDelay: Double = 0.25
+    var closeDelay: Double = 0.0
     var peekEnabled: Bool = true
     var peekDuration: Double = 3.0
     var haptics: Bool = true
