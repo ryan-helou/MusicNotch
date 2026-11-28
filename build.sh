@@ -17,6 +17,7 @@ IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Developm
 codesign --force --sign "${IDENTITY:--}" "$APP"
 
 pkill -x MusicNotch 2>/dev/null || true
+while pgrep -x MusicNotch >/dev/null; do sleep 0.1; done  # else `open` can reuse the dying copy
 mkdir -p ~/Applications
 rm -rf ~/Applications/"$NAME.app"
 cp -R "$APP" ~/Applications/

@@ -120,6 +120,14 @@ final class ScriptBridge: @unchecked Sendable {
         }
     }
 
+    func seek(to seconds: Double, on source: Source, completion: @escaping @Sendable () -> Void) {
+        queue.async {
+            let value = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), seconds)
+            _ = self.run("tell application \"\(source.appName)\" to set player position to \(value)")
+            completion()
+        }
+    }
+
     func send(_ command: CommandKind, to source: Source, completion: @escaping @Sendable () -> Void) {
         queue.async {
             _ = self.run("tell application \"\(source.appName)\" to \(command.appleScript)")
@@ -150,6 +158,10 @@ final class NowPlayingModel: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var artwork: NSImage?
     @Published private(set) var needsPermission = false
+    /// The artwork's most vivid colour, used to tint the bars, progress and glow.
+    @Published private(set) var accent: NSColor = .white
+    /// Bumps each time the song changes to a different one (drives the "peek" animation).
+    @Published private(set) var trackChangeID = 0
 
     private var position: Double = 0
     private var positionDate = Date()
@@ -193,10 +205,14 @@ final class NowPlayingModel: ObservableObject {
             ?? snaps?.first { $0.source == source }
             ?? snaps?.first
         guard let pick else {
-            track = nil; source = nil; isPlaying = false; artwork = nil; artworkTrackID = nil
+            if track != nil { track = nil }
+            source = nil; isPlaying = false; artwork = nil; artworkTrackID = nil; accent = .white
             return
         }
-        if track != pick.track { track = pick.track }
+        if track != pick.track {
+            if let old = track, old.id != pick.track.id { trackChangeID += 1 }
+            track = pick.track
+        }
         source = pick.source
         isPlaying = pick.isPlaying
         position = pick.position
@@ -209,9 +225,12 @@ final class NowPlayingModel: ObservableObject {
         guard artworkTrackID != id else { return }
         artworkTrackID = id
         let deliver: @Sendable (Data?) -> Void = { data in
+            let image = data.flatMap(NSImage.init(data:))
+            let accent = image.map(Palette.vividColor(of:)) ?? .white
             Task { @MainActor [weak self] in
                 guard let self, self.artworkTrackID == id else { return }
-                self.artwork = data.flatMap(NSImage.init(data:))
+                self.artwork = image
+                self.accent = accent
             }
         }
         switch snap.source {
@@ -237,6 +256,24 @@ final class NowPlayingModel: ObservableObject {
         }
     }
 
+    func seek(to seconds: Double) {
+        guard let source else { return }
+        position = seconds; positionDate = Date()
+        objectWillChange.send()
+        bridge.seek(to: seconds, on: source) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                MainActor.assumeIsolated { [weak self] in self?.refresh() }
+            }
+        }
+    }
+
+    var sourceIcon: NSImage? {
+        guard let source,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: source.rawValue)
+        else { return nil }
+        return NSWorkspace.shared.icon(forFile: url.path)
+    }
+
     func openSourceApp() {
         guard let source,
               let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: source.rawValue)
@@ -248,5 +285,34 @@ final class NowPlayingModel: ObservableObject {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
             NSWorkspace.shared.open(url)
         }
+    }
+}
+
+/// Picks the colour that best represents a cover: the most vivid of its pixels, brightened
+/// so it reads on black. Grey covers fall back to white.
+enum Palette {
+    static func vividColor(of image: NSImage) -> NSColor {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return .white }
+        let side = 16
+        var px = [UInt8](repeating: 0, count: side * side * 4)
+        guard let ctx = CGContext(data: &px, width: side, height: side, bitsPerComponent: 8,
+                                  bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return .white }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+
+        var best: (score: CGFloat, h: CGFloat, s: CGFloat, b: CGFloat) = (0, 0, 0, 0)
+        for i in stride(from: 0, to: px.count, by: 4) {
+            let c = NSColor(red: CGFloat(px[i]) / 255, green: CGFloat(px[i + 1]) / 255,
+                            blue: CGFloat(px[i + 2]) / 255, alpha: 1)
+            var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+            guard b > 0.2 else { continue }
+            let score = s * s * b
+            if score > best.score { best = (score, h, s, b) }
+        }
+        guard best.s > 0.22 else { return .white }
+        return NSColor(hue: best.h, saturation: min(best.s, 0.85), brightness: max(best.b, 0.9), alpha: 1)
     }
 }
