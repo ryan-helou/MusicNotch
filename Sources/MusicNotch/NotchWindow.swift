@@ -63,6 +63,7 @@ enum Layout {
 final class NotchState: ObservableObject {
     @Published var mode: IslandMode = .collapsed
     @Published var notchSize = CGSize(width: 185, height: 32)
+    @Published var hasNotch = false
     var isExpanded: Bool { mode == .expanded }
 
     init(mode: IslandMode = .collapsed) { self.mode = mode }
@@ -155,6 +156,8 @@ final class NotchWindowController {
         screen = target
         let notch = Self.notchSize(of: target, pillWidth: settings.pillWidth)
         if state.notchSize != notch { state.notchSize = notch }
+        let notched = target.safeAreaInsets.top > 0
+        if state.hasNotch != notched { state.hasNotch = notched }
 
         let size = Layout.windowSize(notch: notch)
         let frame = CGRect(x: target.frame.midX - size.width / 2, y: target.frame.maxY - size.height,

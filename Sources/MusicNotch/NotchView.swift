@@ -93,7 +93,7 @@ struct NotchView: View {
             // so the cover visibly grows out of the notch instead of cross-fading.
             if hasTrack {
                 Artwork(image: player.artwork, size: artFrame.width,
-                        corner: mode == .expanded ? 14 * Layout.scale : 5,
+                        corner: (mode == .expanded ? 14 * Layout.scale : 5) * settings.coverRoundness,
                         glow: mode == .expanded && settings.glow ? accent : nil)
                     .scaleEffect(mode == .expanded && !player.isPlaying ? 0.92 : 1)
                     .opacity(showCover ? 1 : 0)
@@ -124,22 +124,40 @@ struct NotchView: View {
         }
     }
 
+    /// Glass everywhere except a closed island on a real notch, which must stay black to hide the camera.
+    private var usesGlass: Bool {
+        settings.islandStyle == .glass && !(mode == .collapsed && state.hasNotch)
+    }
+
     private var background: some View {
         let radii = Layout.radii(mode)
         let shape = NotchShape(topRadius: radii.top, bottomRadius: radii.bottom)
-        return shape
-            .fill(.black)
-            .overlay {
-                // A soft wash of the cover's colour behind the expanded player.
-                RadialGradient(colors: [accent.opacity(0.32 * settings.glowStrength),
-                                        accent.opacity(0.08 * settings.glowStrength), .clear],
-                               center: UnitPoint(x: artFrame.midX / max(size.width, 1),
-                                                 y: artFrame.midY / max(size.height, 1)),
-                               startRadius: 0, endRadius: 260)
-                    .opacity(mode == .expanded && hasTrack && settings.glow ? 1 : 0)
-                    .clipShape(shape)
+        return ZStack {
+            if usesGlass {
+                GlassFill(shape: shape, tint: settings.glassTint && hasTrack ? accent : nil)
+                shape.fill(.black.opacity(settings.glassDarkness))
+            } else {
+                shape.fill(.black)
             }
-            .shadow(color: .black.opacity(mode == .collapsed ? 0 : 0.5), radius: 16, y: 6)
+        }
+        .overlay {
+            // A soft wash of the cover's colour behind the expanded player.
+            RadialGradient(colors: [accent.opacity(0.32 * settings.glowStrength),
+                                    accent.opacity(0.08 * settings.glowStrength), .clear],
+                           center: UnitPoint(x: artFrame.midX / max(size.width, 1),
+                                             y: artFrame.midY / max(size.height, 1)),
+                           startRadius: 0, endRadius: 260)
+                .opacity(mode == .expanded && hasTrack && settings.glow ? 1 : 0)
+                .clipShape(shape)
+        }
+        .overlay {
+            // Hairline highlight, brighter at the bottom where light would catch a glass edge.
+            shape.stroke(LinearGradient(colors: [.white.opacity(0.02), .white.opacity(usesGlass ? 0.35 : 0.18)],
+                                        startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                .opacity(settings.border && mode != .collapsed ? 1 : 0)
+        }
+        .shadow(color: .black.opacity(mode == .collapsed ? 0 : 0.5 * settings.shadowStrength),
+                radius: 16, y: 6)
     }
 
     /// Where the cover sits in each mode, in island coordinates.
@@ -495,4 +513,31 @@ private struct Bars: View {
             .animation(.easeOut(duration: 0.25), value: isPlaying)
         }
     }
+}
+
+/// Frosted glass in the island's shape: Liquid Glass on macOS 26, a behind-window blur before.
+struct GlassFill<S: Shape>: View {
+    let shape: S
+    let tint: Color?
+
+    var body: some View {
+        if #available(macOS 26.0, *) {
+            Color.clear.glassEffect(tint.map { Glass.regular.tint($0.opacity(0.35)) } ?? .regular, in: shape)
+        } else {
+            BehindWindowBlur().clipShape(shape)
+                .overlay(shape.fill((tint ?? .clear).opacity(0.18)))
+        }
+    }
+}
+
+struct BehindWindowBlur: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .hudWindow
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material
+        v.blendingMode = .behindWindow
+        v.state = .active
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) { v.material = material }
 }

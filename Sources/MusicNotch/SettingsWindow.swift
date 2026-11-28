@@ -10,14 +10,17 @@ final class SettingsWindowController {
 
     func show() {
         if window == nil, let player {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 600),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 720),
                              styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
             w.title = "Music Notch"
+            w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
+            w.isMovableByWindowBackground = true
+            w.appearance = NSAppearance(named: .darkAqua)
             w.isReleasedWhenClosed = false
             w.contentViewController = NSHostingController(rootView: SettingsView(player: player))
-            w.setContentSize(NSSize(width: 780, height: 600))
+            w.setContentSize(NSSize(width: 900, height: 720))
             w.center()
             window = w
         }
@@ -26,297 +29,624 @@ final class SettingsWindowController {
     }
 }
 
-private enum Pane: String, CaseIterable, Identifiable {
-    case general, behavior, appearance, player, about
+// MARK: - Root
+
+private enum Tab: String, CaseIterable, Identifiable {
+    case themes, look, feel, content, general
     var id: Self { self }
     var title: String { rawValue.capitalized }
     var icon: String {
         switch self {
+        case .themes: "sparkles"
+        case .look: "paintbrush.pointed"
+        case .feel: "hand.tap"
+        case .content: "square.grid.2x2"
         case .general: "gearshape"
-        case .behavior: "cursorarrow.motionlines"
-        case .appearance: "paintpalette"
-        case .player: "play.rectangle"
-        case .about: "info.circle"
         }
     }
-    var showsPreview: Bool { self == .appearance || self == .player || self == .behavior }
 }
 
 struct SettingsView: View {
     @ObservedObject var player: NowPlayingModel
     @ObservedObject private var settings = Settings.shared
-    @State private var pane: Pane = .appearance
+    @AppStorage("settingsTab") private var tab: Tab = .themes
+    @State private var previewMode: IslandMode = .expanded
+
+    private var accent: Color { Color(nsColor: settings.accent(artwork: player.accent)) }
 
     var body: some View {
-        HStack(spacing: 0) {
-            List(Pane.allCases, selection: $pane) { pane in
-                Label(pane.title, systemImage: pane.icon).tag(pane)
-            }
-            .listStyle(.sidebar)
-            .frame(width: 190)
-            .padding(.top, 28)
+        ZStack {
+            Backdrop(image: player.artwork, accent: accent, dim: 0.5)
+                .ignoresSafeArea()
 
-            Divider()
-
-            VStack(spacing: 0) {
-                if pane.showsPreview {
-                    IslandPreview(player: player)
-                        .padding([.horizontal, .top], 20)
-                        .padding(.top, 18)
+            VStack(spacing: 16) {
+                HeroPreview(player: player, mode: $previewMode)
+                PillPicker(selection: $tab, options: Tab.allCases.map { ($0, $0.title, $0.icon) }, large: true)
+                ScrollView {
+                    tabContent
+                        .padding(.bottom, 24)
+                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: tab)
                 }
-                Form { content }
-                    .formStyle(.grouped)
-                    .scrollContentBackground(.hidden)
+                .scrollIndicators(.never)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 22)
+            .padding(.top, 4)
         }
-        .frame(minWidth: 780, minHeight: 600)
-        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: 900, minHeight: 720)
+        .tint(accent)
+        .environment(\.colorScheme, .dark)
     }
 
-    @ViewBuilder private var content: some View {
-        switch pane {
+    @ViewBuilder private var tabContent: some View {
+        switch tab {
+        case .themes: themes
+        case .look: look
+        case .feel: feel
+        case .content: contentTab
         case .general: general
-        case .behavior: behavior
-        case .appearance: appearance
-        case .player: playerPane
-        case .about: about
+        }
+    }
+
+    // MARK: Themes
+
+    @State private var applied: Theme?
+
+    private var themes: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Pick a starting look. You can fine-tune anything after in the other tabs.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(.white.opacity(0.6))
+                .padding(.leading, 4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
+                ForEach(Theme.allCases) { theme in
+                    ThemeTile(theme: theme, selected: applied == theme) {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+                            settings.apply(theme)
+                            applied = theme
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Look
+
+    private var look: some View {
+        Columns {
+            GlassCard("Style", icon: "drop") {
+                PillPicker(selection: $settings.islandStyle,
+                           options: [(.solid, "Solid", "circle.fill"), (.glass, "Glass", "drop.halffull")])
+                if settings.islandStyle == .glass {
+                    ToggleRow("Tint with accent color", isOn: $settings.glassTint)
+                    SliderRow("Darkness", value: $settings.glassDarkness, in: 0...0.85, format: percent)
+                }
+                ToggleRow("Edge highlight", isOn: $settings.border)
+                SliderRow("Shadow", value: $settings.shadowStrength, in: 0...2, format: percent)
+            }
+            GlassCard("Color", icon: "paintpalette") {
+                AccentSwatches(player: player)
+                ToggleRow("Glow behind the player", isOn: $settings.glow)
+                if settings.glow {
+                    SliderRow("Glow strength", value: $settings.glowStrength, in: 0.2...2.5, format: percent)
+                }
+            }
+        } right: {
+            GlassCard("Shape", icon: "square.on.circle") {
+                PillPicker(selection: $settings.size, options: IslandSize.allCases.map { ($0, $0.label, nil) })
+                SliderRow("Island corners", value: $settings.roundness, in: 0.3...1.6, format: percent)
+                SliderRow("Cover corners", value: $settings.coverRoundness, in: 0...1.6, format: percent)
+                if !(NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }) {
+                    SliderRow("Island width", value: $settings.pillWidth, in: 120...320,
+                              format: { "\(Int($0)) pt" })
+                }
+            }
+            GlassCard("Font", icon: "textformat") {
+                HStack(spacing: 8) {
+                    ForEach(TextStyle.allCases) { style in
+                        FontTile(style: style, selected: settings.textStyle == style) {
+                            withAnimation(.spring(response: 0.3)) { settings.textStyle = style }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Feel
+
+    private var feel: some View {
+        Columns {
+            GlassCard("Opening", icon: "cursorarrow.rays") {
+                PillPicker(selection: $settings.openTrigger,
+                           options: [(.hover, "Hover", "cursorarrow"), (.click, "Click", "cursorarrow.click")])
+                if settings.openTrigger == .hover {
+                    SliderRow("Hover delay", value: $settings.hoverDelay, in: 0...1, format: seconds)
+                }
+                SliderRow("Close delay", value: $settings.closeDelay, in: 0...1.5, format: seconds)
+                ToggleRow("Haptic tap on open", caption: "On Force Touch trackpads", isOn: $settings.haptics)
+            }
+        } right: {
+            GlassCard("Motion", icon: "wind") {
+                PillPicker(selection: $settings.animationSpeed,
+                           options: AnimationSpeed.allCases.map { ($0, $0.label, nil) })
+                SliderRow("Bounce", value: $settings.bounce, in: 0...1,
+                          format: { $0 < 0.05 ? "None" : "\(Int($0 * 100))%" })
+            }
+            GlassCard("Song changes", icon: "music.note.list") {
+                ToggleRow("Peek the new song's name", isOn: $settings.peekEnabled)
+                if settings.peekEnabled {
+                    SliderRow("Show for", value: $settings.peekDuration, in: 1...8,
+                              format: { String(format: "%.1fs", $0) })
+                }
+            }
+        }
+    }
+
+    // MARK: Content
+
+    private var contentTab: some View {
+        Columns {
+            GlassCard("Closed island", icon: "capsule") {
+                ToggleRow("Album cover", isOn: $settings.collapsedCover)
+                ToggleRow("Equalizer", isOn: $settings.collapsedBars)
+            }
+            GlassCard("Equalizer color", icon: "waveform") {
+                PillPicker(selection: $settings.barsColor,
+                           options: [(.accent, "Accent", nil), (.white, "White", nil)])
+            }
+            GlassCard("When nothing plays", icon: "moon.zzz") {
+                ToggleRow("Hide the island", isOn: $settings.hideWhenIdle)
+            }
+        } right: {
+            GlassCard("Open player", icon: "rectangle.expand.vertical") {
+                ToggleRow("Equalizer", isOn: $settings.expandedBars)
+                ToggleRow("Progress bar", caption: "Drag it to seek", isOn: $settings.showProgress)
+                if settings.showProgress {
+                    ToggleRow("Times", isOn: $settings.showTimes)
+                }
+                ToggleRow("Source app", caption: "Spotify or Music", isOn: $settings.showSource)
+                ToggleRow("Click cover to open the app", isOn: $settings.coverOpensApp)
+            }
         }
     }
 
     // MARK: General
 
-    @ViewBuilder private var general: some View {
-        Section {
-            LaunchAtLoginToggle()
-            Toggle("Show menu bar icon", isOn: $settings.showMenuBarIcon)
-        } footer: {
-            Text("With the icon hidden, open Music Notch again from Applications to get back here.")
-        }
-        Section("Display") {
-            Picker("Show the island on", selection: $settings.display) {
-                Text("Automatic (notch, else main)").tag("auto")
-                Text("Main display").tag("main")
-                Divider()
-                ForEach(NSScreen.screens, id: \.localizedName) { screen in
-                    Text(screen.localizedName).tag(screen.localizedName)
+    private var general: some View {
+        Columns {
+            GlassCard("App", icon: "app.badge") {
+                LaunchAtLoginRow()
+                ToggleRow("Menu bar icon", caption: "Hidden? Open the app again to get here",
+                          isOn: $settings.showMenuBarIcon)
+            }
+            GlassCard("Music source", icon: "music.note") {
+                PillPicker(selection: $settings.source,
+                           options: [(.automatic, "Auto", nil), (.spotify, "Spotify", nil), (.music, "Music", nil)])
+            }
+            GlassCard("Display", icon: "display") {
+                Picker("Show on", selection: $settings.display) {
+                    Text("Automatic").tag("auto")
+                    Text("Main display").tag("main")
+                    ForEach(NSScreen.screens, id: \.localizedName) { Text($0.localizedName).tag($0.localizedName) }
+                }
+                .font(.system(size: 13))
+            }
+        } right: {
+            GlassCard("About", icon: "info.circle") {
+                HStack(spacing: 12) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Music Notch").font(.system(size: 15, weight: .semibold))
+                        Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
+                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                    }
+                }
+                Link(destination: URL(string: "https://github.com/ryan-helou/MusicNotch")!) {
+                    Label("github.com/ryan-helou/MusicNotch", systemImage: "arrow.up.right.square")
+                        .font(.system(size: 12.5))
+                }
+                HStack {
+                    GlassButton("Reset everything", icon: "arrow.counterclockwise") {
+                        withAnimation { settings.resetAll() }
+                    }
+                    GlassButton("Quit", icon: "power") { NSApp.terminate(nil) }
                 }
             }
         }
-        Section("Music") {
-            Picker("Source", selection: $settings.source) {
-                ForEach(SourcePreference.allCases) { Text($0.label).tag($0) }
-            }
-        }
     }
 
-    // MARK: Behavior
+    private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
+    private func seconds(_ v: Double) -> String { v < 0.01 ? "Instant" : String(format: "%.2fs", v) }
+}
 
-    @ViewBuilder private var behavior: some View {
-        Section("Opening") {
-            Picker("Open the island on", selection: $settings.openTrigger) {
-                ForEach(OpenTrigger.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            if settings.openTrigger == .hover {
-                SliderRow(title: "Hover delay", value: $settings.hoverDelay, range: 0...1, step: 0.05,
-                          format: { $0 == 0 ? "Instant" : String(format: "%.2fs", $0) })
-            }
-            SliderRow(title: "Close delay", value: $settings.closeDelay, range: 0...1.5, step: 0.05,
-                      format: { $0 == 0 ? "Instant" : String(format: "%.2fs", $0) })
-            Toggle("Haptic feedback on open", isOn: $settings.haptics)
-        }
-        Section("Song changes") {
-            Toggle("Peek the new song's name", isOn: $settings.peekEnabled)
-            if settings.peekEnabled {
-                SliderRow(title: "Peek for", value: $settings.peekDuration, range: 1...8, step: 0.5,
-                          format: { String(format: "%.1fs", $0) })
-            }
-        }
-        Section {
-            Toggle("Hide the island when nothing is playing", isOn: $settings.hideWhenIdle)
-            Toggle("Clicking the cover opens the music app", isOn: $settings.coverOpensApp)
-        }
-    }
+// MARK: - Glass building blocks
 
-    // MARK: Appearance
+/// Blurred album art behind everything, so every glass card has colour to frost.
+private struct Backdrop: View {
+    let image: NSImage?
+    let accent: Color
+    var dim: Double
 
-    @ViewBuilder private var appearance: some View {
-        Section("Color") {
-            Picker("Accent", selection: $settings.accentMode) {
-                ForEach(AccentMode.allCases) { Text($0.label).tag($0) }
-            }
-            if settings.accentMode == .custom {
-                ColorPicker("Custom color", selection: Binding(
-                    get: { Color(nsColor: settings.customAccent.nsColor) },
-                    set: { settings.customAccent = RGBA(NSColor($0)) }
-                ), supportsOpacity: false)
-            }
-            Toggle("Glow behind the player", isOn: $settings.glow)
-            if settings.glow {
-                SliderRow(title: "Glow strength", value: $settings.glowStrength, range: 0.2...2.5, step: 0.1,
-                          format: { "\(Int($0 * 100))%" })
-            }
-        }
-        Section("Shape") {
-            Picker("Size", selection: $settings.size) {
-                ForEach(IslandSize.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            SliderRow(title: "Corner roundness", value: $settings.roundness, range: 0.3...1.6, step: 0.05,
-                      format: { "\(Int($0 * 100))%" })
-            if !(NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }) {
-                SliderRow(title: "Island width (no notch)", value: $settings.pillWidth, range: 120...320,
-                          step: 5, format: { "\(Int($0)) pt" })
-            }
-        }
-        Section("Text") {
-            Picker("Font", selection: $settings.textStyle) {
-                ForEach(TextStyle.allCases) { Text($0.label).tag($0) }
-            }
-        }
-        Section("Motion") {
-            Picker("Animation speed", selection: $settings.animationSpeed) {
-                ForEach(AnimationSpeed.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            SliderRow(title: "Bounce", value: $settings.bounce, range: 0...1, step: 0.05,
-                      format: { $0 < 0.05 ? "None" : "\(Int($0 * 100))%" })
-        }
-    }
-
-    // MARK: Player
-
-    @ViewBuilder private var playerPane: some View {
-        Section("Closed island") {
-            Toggle("Album cover", isOn: $settings.collapsedCover)
-            Toggle("Equalizer bars", isOn: $settings.collapsedBars)
-        }
-        Section("Open player") {
-            Toggle("Equalizer bars", isOn: $settings.expandedBars)
-            Toggle("Progress bar", isOn: $settings.showProgress)
-            if settings.showProgress {
-                Toggle("Elapsed and total time", isOn: $settings.showTimes)
-            }
-            Toggle("Source app (Spotify / Music)", isOn: $settings.showSource)
-        }
-        Section {
-            Picker("Equalizer color", selection: $settings.barsColor) {
-                ForEach(BarsColor.allCases) { Text($0.label).tag($0) }
-            }
-        }
-    }
-
-    // MARK: About
-
-    @ViewBuilder private var about: some View {
-        Section {
-            HStack(spacing: 14) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Music Notch").font(.title2.weight(.semibold))
-                    Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
-                        .foregroundStyle(.secondary)
+    var body: some View {
+        // Everything sits in an overlay so the fill image can never make the layout bigger.
+        Color.black
+            .overlay {
+                ZStack {
+                    if let image {
+                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                            .scaleEffect(1.4)
+                            .blur(radius: 60)
+                            .saturation(1.4)
+                            .transition(.opacity)
+                    }
+                    Circle().fill(accent.opacity(0.55)).frame(width: 420).blur(radius: 120).offset(x: -260, y: -200)
+                    Circle().fill(Color.purple.opacity(0.35)).frame(width: 380).blur(radius: 130).offset(x: 300, y: 240)
+                    Color.black.opacity(dim)
                 }
             }
-            .padding(.vertical, 4)
-            Link("github.com/ryan-helou/MusicNotch",
-                 destination: URL(string: "https://github.com/ryan-helou/MusicNotch")!)
-        }
-        Section {
-            Button("Reset all settings", role: .destructive) { settings.resetAll() }
-            Button("Quit Music Notch") { NSApp.terminate(nil) }
+            .animation(.easeInOut(duration: 0.8), value: image)
+            .clipped()
+    }
+}
+
+extension View {
+    /// The frosted card look: Liquid Glass on macOS 26, a material before.
+    @ViewBuilder func glassSurface(radius: CGFloat, tint: Color = .clear) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular.tint(tint), in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.05)],
+                                                           startPoint: .topLeading, endPoint: .bottomTrailing)))
         }
     }
 }
 
-/// A labelled slider with its value shown on the right.
+private struct GlassCard<Content: View>: View {
+    let title: String
+    let icon: String
+    @ViewBuilder let content: Content
+
+    init(_ title: String, icon: String, @ViewBuilder content: () -> Content) {
+        self.title = title; self.icon = icon; self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.55))
+                .textCase(.uppercase)
+                .tracking(0.6)
+            content
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassSurface(radius: 22, tint: .black.opacity(0.12))
+    }
+}
+
+/// Two masonry columns of cards.
+private struct Columns<L: View, R: View>: View {
+    @ViewBuilder let left: L
+    @ViewBuilder let right: R
+
+    init(@ViewBuilder left: () -> L, @ViewBuilder right: () -> R) {
+        self.left = left(); self.right = right()
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(spacing: 14) { left }
+            VStack(spacing: 14) { right }
+        }
+    }
+}
+
+private struct ToggleRow: View {
+    let title: String
+    var caption: String?
+    @Binding var isOn: Bool
+
+    init(_ title: String, caption: String? = nil, isOn: Binding<Bool>) {
+        self.title = title; self.caption = caption; _isOn = isOn
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .medium))
+                if let caption {
+                    Text(caption).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                }
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: $isOn.animation(.spring(response: 0.3, dampingFraction: 0.8)))
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { isOn.toggle() } }
+    }
+}
+
 private struct SliderRow: View {
     let title: String
     @Binding var value: Double
     let range: ClosedRange<Double>
-    let step: Double
     let format: (Double) -> String
 
+    init(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>, format: @escaping (Double) -> String) {
+        self.title = title; _value = value; self.range = range; self.format = format
+    }
+
     var body: some View {
-        HStack {
-            Text(title)
-            Spacer(minLength: 20)
-            Slider(value: $value, in: range, step: step).frame(width: 220)
-            Text(format(value))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 58, alignment: .trailing)
+        VStack(spacing: 6) {
+            HStack {
+                Text(title).font(.system(size: 13, weight: .medium))
+                Spacer()
+                Text(format(value))
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            Slider(value: $value, in: range).controlSize(.small)
         }
     }
 }
 
-private struct LaunchAtLoginToggle: View {
+/// A row of capsules with a sliding glass highlight on the chosen one.
+private struct PillPicker<T: Hashable>: View {
+    @Binding var selection: T
+    let options: [(T, String, String?)]
+    var large = false
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options, id: \.0) { value, label, icon in
+                let selected = value == selection
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) { selection = value }
+                } label: {
+                    HStack(spacing: 6) {
+                        if let icon { Image(systemName: icon).font(.system(size: large ? 12 : 11, weight: .semibold)) }
+                        Text(label).font(.system(size: large ? 13 : 12.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white.opacity(selected ? 1 : 0.6))
+                    .padding(.horizontal, large ? 16 : 10)
+                    .frame(maxWidth: large ? nil : .infinity)
+                    .frame(height: large ? 34 : 30)
+                    .background {
+                        if selected {
+                            Capsule().fill(.white.opacity(0.2))
+                                .overlay(Capsule().strokeBorder(.white.opacity(0.25)))
+                                .matchedGeometryEffect(id: "pill", in: ns)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(.black.opacity(0.25)))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.08)))
+        .fixedSize(horizontal: large, vertical: false)
+    }
+}
+
+private struct GlassButton: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+
+    init(_ title: String, icon: String, action: @escaping () -> Void) {
+        self.title = title; self.icon = icon; self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 12.5, weight: .semibold))
+                .padding(.horizontal, 14).frame(height: 32)
+                .background(Capsule().fill(.white.opacity(0.12)))
+                .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Cover, white, a row of colours, and a picker for anything else.
+private struct AccentSwatches: View {
+    @ObservedObject var player: NowPlayingModel
+    @ObservedObject private var settings = Settings.shared
+    private let presets: [NSColor] = [.systemPink, .systemRed, .systemOrange, .systemYellow, .systemGreen,
+                                      .systemMint, .systemCyan, .systemBlue, .systemIndigo, .systemPurple]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                swatch(selected: settings.accentMode == .artwork, help: "From the album cover") {
+                    settings.accentMode = .artwork
+                } fill: {
+                    if let art = player.artwork { Image(nsImage: art).resizable().aspectRatio(contentMode: .fill) }
+                    else { AngularGradient(colors: [.pink, .orange, .yellow, .green, .blue, .purple, .pink], center: .center) }
+                }
+                swatch(selected: settings.accentMode == .white, help: "White") { settings.accentMode = .white } fill: {
+                    Color.white
+                }
+                Rectangle().fill(.white.opacity(0.12)).frame(width: 1, height: 20)
+                ColorPicker("", selection: Binding(
+                    get: { Color(nsColor: settings.customAccent.nsColor) },
+                    set: { settings.customAccent = RGBA(NSColor($0)); settings.accentMode = .custom }
+                ), supportsOpacity: false)
+                .labelsHidden()
+                .help("Any colour")
+            }
+            HStack(spacing: 8) {
+                ForEach(presets, id: \.self) { color in
+                    let rgba = RGBA(color)
+                    swatch(selected: settings.accentMode == .custom && settings.customAccent == rgba, help: "") {
+                        settings.customAccent = rgba; settings.accentMode = .custom
+                    } fill: { Color(nsColor: color) }
+                }
+            }
+        }
+    }
+
+    private func swatch<F: View>(selected: Bool, help: String, action: @escaping () -> Void,
+                                 @ViewBuilder fill: () -> F) -> some View {
+        Button {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { action() }
+        } label: {
+            fill()
+                .frame(width: 24, height: 24)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.25)))
+                .padding(3)
+                .overlay(Circle().strokeBorder(.white, lineWidth: selected ? 2 : 0))
+                .scaleEffect(selected ? 1.08 : 1)
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
+private struct FontTile: View {
+    let style: TextStyle
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Text("Aa").font(.system(size: 22, weight: .semibold, design: style.design))
+                Text(style.label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+            }
+            .frame(maxWidth: .infinity).frame(height: 62)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.white.opacity(selected ? 0.18 : 0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(.white.opacity(selected ? 0.5 : 0.1), lineWidth: selected ? 1.5 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct ThemeTile: View {
+    let theme: Theme
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 10) {
+                ZStack(alignment: .top) {
+                    LinearGradient(colors: theme.swatch, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    // A tiny island so each tile hints at its look.
+                    Capsule()
+                        .fill(theme == .glass || theme == .aurora || theme == .soft
+                              ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black))
+                        .frame(width: 92, height: 26)
+                        .overlay(HStack(spacing: 3) {
+                            RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.7)).frame(width: 16, height: 16)
+                            Spacer()
+                            ForEach(0..<3) { i in
+                                Capsule().fill(theme.swatch[0] == .black ? .white : theme.swatch[0])
+                                    .frame(width: 2.5, height: [8, 13, 6][i])
+                            }
+                        }.padding(.horizontal, 6))
+                        .padding(.top, 14)
+                }
+                .frame(height: 86)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                HStack {
+                    Text(theme.label).font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    if selected { Image(systemName: "checkmark.circle.fill").transition(.scale.combined(with: .opacity)) }
+                }
+                .padding(.horizontal, 4)
+            }
+            .padding(10)
+            .glassSurface(radius: 22, tint: .white.opacity(selected ? 0.12 : 0))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(.white.opacity(selected ? 0.6 : 0), lineWidth: 1.5))
+            .scaleEffect(hovering ? 1.025 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: 22))
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(.spring(response: 0.3)) { hovering = h } }
+    }
+}
+
+private struct LaunchAtLoginRow: View {
     @State private var enabled = SMAppService.mainApp.status == .enabled
     @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Launch at login", isOn: Binding(get: { enabled }, set: { on in
-                do {
-                    if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                    error = nil
-                } catch {
-                    self.error = error.localizedDescription
-                }
-                enabled = SMAppService.mainApp.status == .enabled
-            }))
-            if let error {
-                Text(error).font(.caption).foregroundStyle(.red)
+        ToggleRow("Launch at login", caption: error, isOn: Binding(get: { enabled }, set: { on in
+            do {
+                if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
             }
-        }
+            enabled = SMAppService.mainApp.status == .enabled
+        }))
     }
 }
 
-/// A live copy of the island on a fake desktop, so every change shows up as you make it.
-private struct IslandPreview: View {
+// MARK: - Live preview
+
+/// The real island, live, on a fake desktop made from the album art.
+private struct HeroPreview: View {
     @ObservedObject var player: NowPlayingModel
+    @Binding var mode: IslandMode
     @ObservedObject private var settings = Settings.shared
     @StateObject private var state = NotchState(mode: .expanded)
-    @State private var shown: IslandMode = .expanded
 
     var body: some View {
-        VStack(spacing: 10) {
-            ZStack(alignment: .top) {
-                LinearGradient(colors: [Color(red: 0.16, green: 0.2, blue: 0.36),
-                                        Color(red: 0.42, green: 0.27, blue: 0.45)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                Rectangle().fill(.black.opacity(0.25)).frame(height: state.notchSize.height)
-                NotchView(player: player, state: state)
-                    .allowsHitTesting(false)
-            }
-            .frame(height: 230)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(.white.opacity(0.08)))
-
-            Picker("Preview", selection: $shown) {
-                Text("Closed").tag(IslandMode.collapsed)
-                Text("Song change").tag(IslandMode.peek)
-                Text("Open").tag(IslandMode.expanded)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 300)
+        ZStack(alignment: .top) {
+            Backdrop(image: player.artwork, accent: Color(nsColor: settings.accent(artwork: player.accent)), dim: 0.05)
+            Rectangle().fill(.black.opacity(0.2)).frame(height: state.notchSize.height)
+            NotchView(player: player, state: state)
+                .allowsHitTesting(false)
         }
+        .frame(height: 250)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.14)))
+        .overlay(alignment: .bottomTrailing) {
+            PillPicker(selection: $mode, options: [(.collapsed, "Closed", nil), (.peek, "Peek", nil),
+                                                   (.expanded, "Open", nil)])
+                .frame(width: 260)
+                .glassSurface(radius: 20)
+                .padding(12)
+        }
+        .overlay(alignment: .bottomLeading) {
+            Label("Live preview", systemImage: "eye")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+                .padding(.horizontal, 10).frame(height: 26)
+                .glassSurface(radius: 13)
+                .padding(14)
+        }
+        .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
         .onAppear(perform: syncNotch)
         .onReceive(settings.objectWillChange) { DispatchQueue.main.async(execute: syncNotch) }
-        .onChange(of: shown) {
-            withAnimation(shown == .collapsed ? settings.closeSpring : settings.openSpring) {
-                state.mode = shown
-            }
+        .onChange(of: mode) {
+            withAnimation(mode == .collapsed ? settings.closeSpring : settings.openSpring) { state.mode = mode }
         }
     }
 
     private func syncNotch() {
         let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.screens.first
-        if let screen {
-            state.notchSize = NotchWindowController.notchSize(of: screen, pillWidth: settings.pillWidth)
-        }
+        guard let screen else { return }
+        state.notchSize = NotchWindowController.notchSize(of: screen, pillWidth: settings.pillWidth)
+        state.hasNotch = screen.safeAreaInsets.top > 0
     }
 }
