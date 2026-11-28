@@ -1,5 +1,9 @@
 # Music Notch
 
+<p align="center"><img src="docs/icon.png" width="110" alt="Music Notch icon"></p>
+
+<p align="center"><img src="docs/demo.gif" width="560" alt="Demo: a song change peeks the title, hovering opens the player, pause and play, seek, then it tucks back into the notch"></p>
+
 A Dynamic Island for the Mac. The notch at the top of your screen turns into a live music player: album art and a moving equalizer sit beside the camera, and hovering it opens the full player.
 
 - Album art, song and artist from Spotify or Apple Music
@@ -11,10 +15,13 @@ A Dynamic Island for the Mac. The notch at the top of your screen turns into a l
 - Drag the progress bar to seek
 - Solid black or frosted Liquid Glass island, tinted by the album cover
 - Presets that set up everything at once (Classic, Glass, Aurora, Minimal, Neon, Soft, Focus, Party, Studio), plus your own saved setups, in a glass settings window with a live preview
+- Optional volume slider (music app or whole Mac), plus scroll on the island to change volume
 - Fully customizable: colors, size, roundness, fonts, animation speed and bounce, hover or click to open, delays, what shows in each state, which display, which music app
 - No Dock icon; an optional menu bar icon for Settings and Quit
 
 Work in progress. More widgets are coming to the island.
+
+<p align="center"><img src="docs/settings.png" width="640" alt="Settings: live preview, presets, and tabs for look, feel, content and general"></p>
 
 ## Install
 
