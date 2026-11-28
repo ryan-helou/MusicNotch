@@ -224,8 +224,8 @@ struct SettingsView: View {
                 SliderRow("Island corners", value: $settings.roundness, in: 0.3...1.6, format: percent)
                 SliderRow("Cover corners", value: $settings.coverRoundness, in: 0...1.6, format: percent)
                 if !(NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }) {
-                    SliderRow("Island width", value: $settings.pillWidthPercent, in: 6...25,
-                              format: { "\(Int($0.rounded()))% of screen" })
+                    SliderRow("Island width", value: $settings.pillWidthPercent, in: 0...25,
+                              format: { $0 < 0.5 ? "Just cover + bars" : "\(Int($0.rounded()))% of screen" })
                 }
             }
             GlassCard("Font", icon: "textformat") {

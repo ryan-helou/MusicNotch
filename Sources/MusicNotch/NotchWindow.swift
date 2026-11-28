@@ -188,7 +188,7 @@ final class NotchWindowController {
         }
         let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
         // A share of the screen, so it looks the same size on a laptop and on an ultrawide.
-        let width = max(100, screen.frame.width * widthPercent / 100)
+        let width = max(0, screen.frame.width * widthPercent / 100)
         return CGSize(width: width, height: max(menuBar, 24))
     }
 
