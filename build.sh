@@ -1,26 +1,51 @@
 #!/bin/bash
-# Build Music Notch, install to ~/Applications and launch it.
+# Build Music Notch.
+#   ./build.sh            build, install to ~/Applications (or replace the /Applications copy) and launch
+#   ./build.sh --package  build a universal (Apple Silicon + Intel) zip in dist/ for a release
 set -euo pipefail
 cd "$(dirname "$0")"
 NAME="Music Notch"
 APP="build/$NAME.app"
 
-swift build -c release
+if [[ "${1:-}" == "--package" ]]; then
+  swift build -c release --arch arm64 --arch x86_64
+  BIN=".build/apple/Products/Release/MusicNotch"
+else
+  swift build -c release
+  BIN=".build/release/MusicNotch"
+fi
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/MusicNotch "$APP/Contents/MacOS/MusicNotch"
+cp "$BIN" "$APP/Contents/MacOS/MusicNotch"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-# Sign with a real identity when there is one, so the Automation permission
+if [[ "${1:-}" == "--package" ]]; then
+  # Releases are ad-hoc signed (no Developer ID yet, so not notarized).
+  codesign --force --sign - "$APP"
+  VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
+  mkdir -p dist
+  ZIP="dist/MusicNotch-$VERSION.zip"
+  rm -f "$ZIP"
+  ditto -c -k --keepParent "$APP" "$ZIP"
+  echo "Packaged $ZIP"
+  exit 0
+fi
+
+# Local builds use a real identity when there is one, so the Automation permission
 # survives rebuilds (an ad-hoc signature changes every build and re-prompts).
 IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
 codesign --force --sign "${IDENTITY:--}" "$APP"
 
 pkill -x MusicNotch 2>/dev/null || true
 while pgrep -x MusicNotch >/dev/null; do sleep 0.1; done  # else `open` can reuse the dying copy
-mkdir -p ~/Applications
-rm -rf ~/Applications/"$NAME.app"
-cp -R "$APP" ~/Applications/
-open ~/Applications/"$NAME.app"
-echo "Installed ~/Applications/$NAME.app. Hover the notch."
+# Replace the copy you already have (e.g. from Homebrew in /Applications) so there's only ever one.
+DEST=~/Applications
+[[ -d "/Applications/$NAME.app" ]] && DEST=/Applications
+mkdir -p "$DEST"
+rm -rf "$DEST/$NAME.app"
+cp -R "$APP" "$DEST/"
+[[ "$DEST" == /Applications ]] && rm -rf ~/Applications/"$NAME.app"
+open "$DEST/$NAME.app"
+echo "Installed $DEST/$NAME.app. Hover the notch."
