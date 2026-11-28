@@ -4,7 +4,16 @@
 
 <p align="center"><img src="docs/demo.gif" width="560" alt="Demo: a song change peeks the title, hovering opens the player, pause and play, seek, then it tucks back into the notch"></p>
 
-A Dynamic Island for the Mac. The notch at the top of your screen turns into a live music player: album art and a moving equalizer sit beside the camera, and hovering it opens the full player.
+<p align="center">
+  <a href="https://github.com/ryan-helou/MusicNotch/releases/latest"><img src="https://img.shields.io/github/v/release/ryan-helou/MusicNotch?label=download&color=8a5cf6" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black" alt="macOS 14+">
+  <img src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555" alt="Universal">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+</p>
+
+**Turn your Mac's notch into a Dynamic Island for your music.** Album art and a live equalizer sit beside the camera; hover and it opens into a full player. Free, open source, 2 MB, and it works on Macs and external displays without a notch too.
+
+Every part of it is yours to change: 9 one-click presets, your own saved setups, Liquid Glass or solid black, colors pulled from the album cover, size, corners, fonts, animation speed and bounce, and what shows in each state.
 
 - Album art, song and artist from Spotify or Apple Music
 - Previous, play/pause and next right from the notch
@@ -60,6 +69,10 @@ cd MusicNotch
 
 Cut a release with `scripts/release.sh <version>`; the Homebrew tap picks it up within the hour.
 </details>
+
+## License
+
+MIT. Built by [Ryan Helou](https://github.com/ryan-helou).
 
 ## How it works
 
