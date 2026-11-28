@@ -27,13 +27,39 @@ Pick a preset and every option changes at once, or tune anything yourself and sa
 
 <p align="center"><img src="docs/presets.gif" width="600" alt="Clicking through presets: Neon, Minimal, Aurora, Soft and Classic, with the live preview changing each time"></p>
 
-## Install
+## Install (1 minute)
+
+1. **[Download the latest version](https://github.com/ryan-helou/MusicNotch/releases/latest)** and unzip it.
+2. Drag **Music Notch** into your **Applications** folder and open it.
+3. macOS will warn that it can't verify the app (it isn't notarized by Apple yet). Click **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Only needed once.
+4. Click **OK** when it asks to control Spotify or Music, then hover the top of your screen.
+
+Works on Apple Silicon and Intel, macOS 14 or newer. Liquid Glass needs macOS 26; older versions get frosted glass.
+
+Open Settings from the gear in the island, the menu bar icon, right-clicking the island, or by opening the app again.
+
+<details>
+<summary><b>Install with Homebrew</b></summary>
 
 ```bash
+brew trust ryan-helou/tap
+brew install --cask ryan-helou/tap/music-notch
+```
+</details>
+
+<details>
+<summary><b>Build it yourself</b></summary>
+
+You need Apple's free developer tools (your Mac offers to install them if missing).
+
+```bash
+git clone https://github.com/ryan-helou/MusicNotch.git
+cd MusicNotch
 ./build.sh
 ```
 
-Builds, installs to `~/Applications` and launches. The first time, macOS asks to let Music Notch control Spotify / Music; click OK. Open Settings from the gear in the island, the menu bar icon, right-clicking the island, or by opening the app again.
+Cut a release with `scripts/release.sh <version>`; the Homebrew tap picks it up within the hour.
+</details>
 
 ## How it works
 
