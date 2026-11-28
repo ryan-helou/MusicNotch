@@ -108,23 +108,6 @@ struct RGBA: Codable, Equatable {
     var nsColor: NSColor { NSColor(srgbRed: r, green: g, blue: b, alpha: a) }
 }
 
-enum Theme: String, CaseIterable, Identifiable {
-    case classic, glass, aurora, minimal, neon, soft
-    var id: Self { self }
-    var label: String { rawValue.capitalized }
-    /// Colours for the theme's swatch tile.
-    var swatch: [Color] {
-        switch self {
-        case .classic: [.black, Color(white: 0.18)]
-        case .glass: [Color.white.opacity(0.55), Color.white.opacity(0.15)]
-        case .aurora: [Color(red: 0.3, green: 0.9, blue: 0.7), Color(red: 0.5, green: 0.3, blue: 1)]
-        case .minimal: [Color(white: 0.92), Color(white: 0.7)]
-        case .neon: [Color(red: 0.2, green: 0.95, blue: 0.85), Color(red: 1, green: 0.2, blue: 0.7)]
-        case .soft: [Color(red: 1, green: 0.75, blue: 0.7), Color(red: 0.75, green: 0.7, blue: 1)]
-        }
-    }
-}
-
 // MARK: - The settings
 
 final class Settings: ObservableObject, @unchecked Sendable {
@@ -172,6 +155,9 @@ final class Settings: ObservableObject, @unchecked Sendable {
     @Published var showTimes: Bool = Settings.load("showTimes", true) { didSet { save("showTimes", showTimes) } }
     @Published var showSource: Bool = Settings.load("showSource", true) { didSet { save("showSource", showSource) } }
 
+    /// Presets you saved yourself.
+    @Published var userPresets: [Preset] = Settings.load("userPresets", []) { didSet { save("userPresets", userPresets) } }
+
     func resetAll() {
         islandStyle = .glass
         glassTint = true
@@ -217,37 +203,6 @@ final class Settings: ObservableObject, @unchecked Sendable {
 
     private func save<T: Codable>(_ key: String, _ value: T) {
         if let data = try? JSONEncoder().encode(value) { UserDefaults.standard.set(data, forKey: key) }
-    }
-
-    /// One-tap looks. Each sets a bundle of options; everything stays tweakable afterwards.
-    func apply(_ theme: Theme) {
-        switch theme {
-        case .classic:
-            islandStyle = .solid; accentMode = .artwork; glow = true; glowStrength = 1; border = false
-            size = .regular; roundness = 1; coverRoundness = 1; textStyle = .standard
-            animationSpeed = .normal; bounce = 0.58; shadowStrength = 1
-            collapsedBars = true; expandedBars = true; showSource = true; showTimes = true
-        case .glass:
-            islandStyle = .glass; glassTint = true; glassDarkness = 0.3; accentMode = .artwork
-            glow = true; glowStrength = 0.8; border = true; roundness = 1.1; textStyle = .standard
-            animationSpeed = .normal; bounce = 0.6
-        case .aurora:
-            islandStyle = .glass; glassTint = true; glassDarkness = 0.15; accentMode = .artwork
-            glow = true; glowStrength = 2.2; border = true; textStyle = .rounded; bounce = 0.7
-            roundness = 1.2
-        case .minimal:
-            islandStyle = .solid; accentMode = .white; glow = false; border = false; size = .compact
-            collapsedBars = false; expandedBars = false; showSource = false; showTimes = false
-            textStyle = .standard; animationSpeed = .snappy; bounce = 0.2; roundness = 0.8
-        case .neon:
-            islandStyle = .solid; accentMode = .custom; customAccent = RGBA(NSColor(srgbRed: 0.2, green: 0.95, blue: 0.85, alpha: 1))
-            glow = true; glowStrength = 2.4; border = true; textStyle = .mono; animationSpeed = .snappy
-            bounce = 0.45; coverRoundness = 0.4; roundness = 0.7
-        case .soft:
-            islandStyle = .glass; glassTint = false; glassDarkness = 0.45; accentMode = .artwork
-            glow = true; glowStrength = 1; border = true; textStyle = .rounded; roundness = 1.6
-            coverRoundness = 1.5; animationSpeed = .relaxed; bounce = 0.8; size = .large
-        }
     }
 
     // Derived values the island uses.

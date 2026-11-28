@@ -10,6 +10,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/MusicNotch "$APP/Contents/MacOS/MusicNotch"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # Sign with a real identity when there is one, so the Automation permission
 # survives rebuilds (an ad-hoc signature changes every build and re-prompts).

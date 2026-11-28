@@ -32,12 +32,12 @@ final class SettingsWindowController {
 // MARK: - Root
 
 private enum Tab: String, CaseIterable, Identifiable {
-    case themes, look, feel, content, general
+    case presets, look, feel, content, general
     var id: Self { self }
     var title: String { rawValue.capitalized }
     var icon: String {
         switch self {
-        case .themes: "sparkles"
+        case .presets: "square.stack.3d.up"
         case .look: "paintbrush.pointed"
         case .feel: "hand.tap"
         case .content: "square.grid.2x2"
@@ -49,7 +49,7 @@ private enum Tab: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @ObservedObject var player: NowPlayingModel
     @ObservedObject private var settings = Settings.shared
-    @AppStorage("settingsTab") private var tab: Tab = .themes
+    @AppStorage("settingsTab") private var tab: Tab = .presets
     @State private var previewMode: IslandMode = .expanded
 
     private var accent: Color { Color(nsColor: settings.accent(artwork: player.accent)) }
@@ -72,6 +72,7 @@ struct SettingsView: View {
             .padding(.horizontal, 22)
             .padding(.top, 4)
         }
+        .overlay(alignment: .bottom) { undoToast }
         .frame(minWidth: 900, minHeight: 720)
         .tint(accent)
         .environment(\.colorScheme, .dark)
@@ -79,7 +80,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var tabContent: some View {
         switch tab {
-        case .themes: themes
+        case .presets: presets
         case .look: look
         case .feel: feel
         case .content: contentTab
@@ -87,25 +88,112 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Themes
+    // MARK: Presets
 
-    @State private var applied: Theme?
+    @State private var undo: (name: String, values: SettingsSnapshot)?
+    @State private var undoWork: DispatchWorkItem?
+    @State private var naming = false
+    @State private var newName = ""
+    @State private var renaming: Preset?
+    @State private var renameText = ""
 
-    private var themes: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Pick a starting look. You can fine-tune anything after in the other tabs.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.white.opacity(0.6))
-                .padding(.leading, 4)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
-                ForEach(Theme.allCases) { theme in
-                    ThemeTile(theme: theme, selected: applied == theme) {
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
-                            settings.apply(theme)
-                            applied = theme
+    private var presets: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                Text("A preset decides every look, feel and content option at once. Pick one, then tweak anything.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.white.opacity(0.6))
+                Spacer()
+                GlassButton("Save current", icon: "plus") { newName = ""; naming = true }
+            }
+            .padding(.horizontal, 4)
+
+            sectionTitle("Built in")
+            presetGrid(BuiltInPresets.all)
+
+            sectionTitle("Yours")
+            if settings.userPresets.isEmpty {
+                EmptyPresetTile { newName = ""; naming = true }
+            } else {
+                presetGrid(settings.userPresets)
+            }
+        }
+        .alert("Save current setup", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                withAnimation(.spring(response: 0.4)) {
+                    settings.saveCurrent(named: newName, accent: settings.accent(artwork: player.accent))
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Saves every look, feel and content option so you can switch back to it any time.")
+        }
+        .alert("Rename preset", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $renameText)
+            Button("Rename") { if let r = renaming { settings.rename(r, to: renameText) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.55))
+            .textCase(.uppercase)
+            .tracking(0.6)
+            .padding(.leading, 4)
+            .padding(.bottom, -6)
+    }
+
+    private func presetGrid(_ items: [Preset]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
+            ForEach(items) { p in
+                PresetTile(preset: p, active: settings.isActive(p), artwork: player.artwork) { pick(p) }
+                    .contextMenu {
+                        if !p.builtIn {
+                            Button("Update with current settings") { settings.updateUserPreset(p) }
+                            Button("Rename…") { renameText = p.name; renaming = p }
+                            Divider()
+                            Button("Delete", role: .destructive) { withAnimation { settings.delete(p) } }
                         }
                     }
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+    }
+
+    private func pick(_ p: Preset) {
+        let before = settings.snapshot()
+        guard before != p.values else { return }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+            settings.apply(p)
+            undo = (p.name, before)
+        }
+        undoWork?.cancel()
+        let work = DispatchWorkItem { withAnimation(.easeOut(duration: 0.25)) { undo = nil } }
+        undoWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+    }
+
+    private var undoToast: some View {
+        Group {
+            if let undo {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(accent)
+                    Text("Switched to \(undo.name)").font(.system(size: 13, weight: .medium))
+                    Button("Undo") {
+                        withAnimation(.spring(response: 0.4)) { settings.restore(undo.values); self.undo = nil }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(accent)
                 }
+                .padding(.horizontal, 18).frame(height: 40)
+                .glassSurface(radius: 20, tint: .black.opacity(0.2))
+                .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
+                .padding(.bottom, 22)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
     }
@@ -536,51 +624,124 @@ private struct FontTile: View {
     }
 }
 
-private struct ThemeTile: View {
-    let theme: Theme
-    let selected: Bool
+/// A preset as a card: its colours, a tiny island drawn the way the preset draws it, its name in its font.
+private struct PresetTile: View {
+    let preset: Preset
+    let active: Bool
+    let artwork: NSImage?
     let action: () -> Void
     @State private var hovering = false
 
+    private var v: SettingsSnapshot { preset.values }
+    private var accent: Color {
+        switch v.accentMode {
+        case .custom: Color(nsColor: v.customAccent.nsColor)
+        case .white: .white
+        case .artwork:
+            // The swatch's lead colour, unless it's too dark to read on a black island.
+            if let c = preset.swatch.first, 0.3 * c.r + 0.59 * c.g + 0.11 * c.b > 0.35 {
+                Color(nsColor: c.nsColor)
+            } else {
+                .white
+            }
+        }
+    }
+
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .top) {
-                    LinearGradient(colors: theme.swatch, startPoint: .topLeading, endPoint: .bottomTrailing)
-                    // A tiny island so each tile hints at its look.
-                    Capsule()
-                        .fill(theme == .glass || theme == .aurora || theme == .soft
-                              ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black))
-                        .frame(width: 92, height: 26)
-                        .overlay(HStack(spacing: 3) {
-                            RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.7)).frame(width: 16, height: 16)
-                            Spacer()
-                            ForEach(0..<3) { i in
-                                Capsule().fill(theme.swatch[0] == .black ? .white : theme.swatch[0])
-                                    .frame(width: 2.5, height: [8, 13, 6][i])
-                            }
-                        }.padding(.horizontal, 6))
-                        .padding(.top, 14)
+                    LinearGradient(colors: preset.swatch.map { Color(nsColor: $0.nsColor) },
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    miniIsland.padding(.top, 14)
                 }
                 .frame(height: 86)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                HStack {
-                    Text(theme.label).font(.system(size: 13, weight: .semibold))
+                HStack(alignment: .firstTextBaseline) {
+                    Text(preset.name).font(.system(size: 14, weight: .semibold, design: v.textStyle.design))
                     Spacer()
-                    if selected { Image(systemName: "checkmark.circle.fill").transition(.scale.combined(with: .opacity)) }
+                    if active {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 14))
+                            .transition(.scale.combined(with: .opacity))
+                    }
                 }
-                .padding(.horizontal, 4)
+                Text(preset.blurb)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(2, reservesSpace: true)
             }
             .padding(10)
-            .glassSurface(radius: 22, tint: .white.opacity(selected ? 0.12 : 0))
+            .padding(.bottom, 2)
+            .glassSurface(radius: 22, tint: .white.opacity(active ? 0.12 : 0))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(selected ? 0.6 : 0), lineWidth: 1.5))
+                .strokeBorder(.white.opacity(active ? 0.65 : 0), lineWidth: 1.5))
             .scaleEffect(hovering ? 1.025 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 22))
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.spring(response: 0.3)) { hovering = h } }
+        .animation(.spring(response: 0.35), value: active)
+    }
+
+    private var miniIsland: some View {
+        let shape = Capsule()
+        return HStack(spacing: 3) {
+            Group {
+                if v.accentMode == .artwork, let artwork {
+                    Image(nsImage: artwork).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Color.white.opacity(0.75)
+                }
+            }
+            .frame(width: 17, height: 17)
+            .clipShape(RoundedRectangle(cornerRadius: 4.5 * v.coverRoundness, style: .continuous))
+            .opacity(v.collapsedCover ? 1 : 0)
+            Spacer()
+            HStack(spacing: 2) {
+                ForEach(0..<3, id: \.self) { i in
+                    Capsule().fill(v.barsColor == .white ? .white : accent).frame(width: 2.5, height: [8, 13, 6][i])
+                }
+            }
+            .opacity(v.collapsedBars ? 1 : 0)
+        }
+        .padding(.horizontal, 6)
+        .frame(width: v.size == .compact ? 88 : v.size == .large ? 112 : 100, height: 28)
+        .background {
+            if v.islandStyle == .glass {
+                shape.fill(.ultraThinMaterial).overlay(shape.fill(.black.opacity(v.glassDarkness * 0.6)))
+            } else {
+                shape.fill(.black)
+            }
+        }
+        .overlay(shape.strokeBorder(.white.opacity(v.border ? 0.3 : 0)))
+        .shadow(color: accent.opacity(v.glow ? 0.25 * v.glowStrength : 0), radius: 10)
+    }
+}
+
+private struct EmptyPresetTile: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: "plus.circle").font(.system(size: 18))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Save your current setup").font(.system(size: 13, weight: .semibold))
+                    Text("Tweak the other tabs, then save it here to switch back any time.")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                }
+                Spacer()
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(.white.opacity(0.25), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
+            .contentShape(RoundedRectangle(cornerRadius: 22))
+        }
+        .buttonStyle(.plain)
     }
 }
 

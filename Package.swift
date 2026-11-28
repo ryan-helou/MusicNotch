@@ -9,5 +9,10 @@ let package = Package(
             name: "MusicNotch",
             path: "Sources/MusicNotch"
         ),
+        .testTarget(
+            name: "MusicNotchTests",
+            dependencies: ["MusicNotch"],
+            path: "Tests/MusicNotchTests"
+        ),
     ]
 )

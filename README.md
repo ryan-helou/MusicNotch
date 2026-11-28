@@ -10,7 +10,7 @@ A Dynamic Island for the Mac. The notch at the top of your screen turns into a l
 - Peeks the new song's name when the track changes
 - Drag the progress bar to seek
 - Solid black or frosted Liquid Glass island, tinted by the album cover
-- One-tap themes (Classic, Glass, Aurora, Minimal, Neon, Soft) in a glass settings window with a live preview
+- Presets that set up everything at once (Classic, Glass, Aurora, Minimal, Neon, Soft, Focus, Party, Studio), plus your own saved setups, in a glass settings window with a live preview
 - Fully customizable: colors, size, roundness, fonts, animation speed and bounce, hover or click to open, delays, what shows in each state, which display, which music app
 - No Dock icon; an optional menu bar icon for Settings and Quit
 
