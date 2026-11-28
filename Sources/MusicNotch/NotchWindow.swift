@@ -163,7 +163,7 @@ final class NotchWindowController {
     func reposition() {
         guard let target = targetScreen() else { return }
         screen = target
-        let notch = Self.notchSize(of: target, pillWidth: settings.pillWidth)
+        let notch = Self.notchSize(of: target, widthPercent: settings.pillWidthPercent)
         if state.notchSize != notch { state.notchSize = notch }
         let notched = target.safeAreaInsets.top > 0
         if state.hasNotch != notched { state.hasNotch = notched }
@@ -174,13 +174,15 @@ final class NotchWindowController {
         if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
-    static func notchSize(of screen: NSScreen, pillWidth: Double) -> CGSize {
+    static func notchSize(of screen: NSScreen, widthPercent: Double) -> CGSize {
         if screen.safeAreaInsets.top > 0,
            let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             return CGSize(width: screen.frame.width - left.width - right.width, height: screen.safeAreaInsets.top)
         }
         let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
-        return CGSize(width: pillWidth, height: max(menuBar, 24))
+        // A share of the screen, so it looks the same size on a laptop and on an ultrawide.
+        let width = max(100, screen.frame.width * widthPercent / 100)
+        return CGSize(width: width, height: max(menuBar, 24))
     }
 
     /// The on-screen rect the island occupies in a mode (AppKit coordinates, origin bottom-left).

@@ -144,7 +144,8 @@ final class Settings: ObservableObject, @unchecked Sendable {
     @Published var textStyle: TextStyle = Settings.load("textStyle", .standard) { didSet { save("textStyle", textStyle) } }
     @Published var animationSpeed: AnimationSpeed = Settings.load("animationSpeed", .normal) { didSet { save("animationSpeed", animationSpeed) } }
     @Published var bounce: Double = Settings.load("bounce", 0.58) { didSet { save("bounce", bounce) } }
-    @Published var pillWidth: Double = Settings.load("pillWidth", 180.0) { didSet { save("pillWidth", pillWidth) } }
+    /// On screens without a notch, the island's width as a percent of the screen width.
+    @Published var pillWidthPercent: Double = Settings.load("pillWidthPercent", 12.0) { didSet { save("pillWidthPercent", pillWidthPercent) } }
     @Published var islandStyle: IslandStyle = Settings.load("islandStyle", .glass) { didSet { save("islandStyle", islandStyle) } }
     @Published var glassTint: Bool = Settings.load("glassTint", true) { didSet { save("glassTint", glassTint) } }
     @Published var glassDarkness: Double = Settings.load("glassDarkness", 0.3) { didSet { save("glassDarkness", glassDarkness) } }
@@ -197,7 +198,7 @@ final class Settings: ObservableObject, @unchecked Sendable {
         textStyle = .standard
         animationSpeed = .normal
         bounce = 0.58
-        pillWidth = 180.0
+        pillWidthPercent = 12.0
         collapsedCover = true
         collapsedBars = true
         expandedBars = true

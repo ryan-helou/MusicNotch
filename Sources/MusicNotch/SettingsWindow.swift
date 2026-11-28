@@ -224,8 +224,8 @@ struct SettingsView: View {
                 SliderRow("Island corners", value: $settings.roundness, in: 0.3...1.6, format: percent)
                 SliderRow("Cover corners", value: $settings.coverRoundness, in: 0...1.6, format: percent)
                 if !(NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }) {
-                    SliderRow("Island width", value: $settings.pillWidth, in: 120...320,
-                              format: { "\(Int($0)) pt" })
+                    SliderRow("Island width", value: $settings.pillWidthPercent, in: 6...25,
+                              format: { "\(Int($0.rounded()))% of screen" })
                 }
             }
             GlassCard("Font", icon: "textformat") {
@@ -812,7 +812,7 @@ private struct HeroPreview: View {
     private func syncNotch() {
         let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.screens.first
         guard let screen else { return }
-        state.notchSize = NotchWindowController.notchSize(of: screen, pillWidth: settings.pillWidth)
+        state.notchSize = NotchWindowController.notchSize(of: screen, widthPercent: settings.pillWidthPercent)
         state.hasNotch = screen.safeAreaInsets.top > 0
     }
 }
