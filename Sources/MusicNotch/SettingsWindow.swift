@@ -16,7 +16,6 @@ final class SettingsWindowController {
             w.title = "Music Notch"
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
-            w.isMovableByWindowBackground = true
             w.appearance = NSAppearance(named: .darkAqua)
             w.isReleasedWhenClosed = false
             w.contentViewController = NSHostingController(rootView: SettingsView(player: player))
