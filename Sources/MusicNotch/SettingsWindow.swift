@@ -332,9 +332,11 @@ struct SettingsView: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Music Notch").font(.system(size: 15, weight: .semibold))
-                        Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
+                        Text("Version \(Updater.shared.version)")
                             .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
                     }
+                    Spacer()
+                    GlassButton("Check for updates", icon: "arrow.down.circle") { Updater.shared.checkForUpdates() }
                 }
                 Link(destination: URL(string: "https://github.com/ryan-helou/MusicNotch")!) {
                     Label("github.com/ryan-helou/MusicNotch", systemImage: "arrow.up.right.square")
@@ -772,9 +774,8 @@ private struct UpdatesRow: View {
     @ObservedObject private var updater = Updater.shared
 
     var body: some View {
-        ToggleRow("Update automatically", caption: "Version \(updater.version). Installs when no music is playing",
+        ToggleRow("Update automatically", caption: "Installs new versions when no music is playing",
                   isOn: $updater.automaticallyUpdates)
-        GlassButton("Check for updates", icon: "arrow.down.circle") { updater.checkForUpdates() }
     }
 }
 

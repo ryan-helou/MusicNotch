@@ -206,10 +206,38 @@ final class NowPlayingModel: ObservableObject {
                 MainActor.assumeIsolated { self?.refresh() }
             }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+        // A music app opening or quitting changes what there is to show.
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+                guard let id, Source(rawValue: id) != nil else { return }
+                MainActor.assumeIsolated { self?.refresh() }
+            }
         }
         refresh()
+    }
+
+    /// Seconds between polls. Spotify and Music announce play, pause and track changes, and the
+    /// island refreshes when you open it, so polling only has to catch what they don't announce
+    /// (seeks and volume made in the app). Fast while playing, slow while paused, never with no
+    /// music app open. Every poll also wakes the music app, so idle polling costs it battery too.
+    static func pollInterval(isPlaying: Bool, appRunning: Bool) -> TimeInterval? {
+        guard appRunning else { return nil }
+        return isPlaying ? 2 : 30
+    }
+
+    private func schedulePolling(appRunning: Bool) {
+        let interval = Self.pollInterval(isPlaying: isPlaying, appRunning: appRunning)
+        guard interval != timer?.timeInterval else { return }
+        timer?.invalidate()
+        timer = interval.map { interval in
+            let t = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+            t.tolerance = interval / 5  // lets macOS batch the wake-ups
+            return t
+        }
     }
 
     /// Playback position now, advanced locally between polls so the bar moves smoothly.
@@ -227,9 +255,12 @@ final class NowPlayingModel: ObservableObject {
             case .music: source == .music && source.isRunning
             }
         }
-        guard !running.isEmpty else { apply(nil, denied: false); return }
+        guard !running.isEmpty else { apply(nil, denied: false); schedulePolling(appRunning: false); return }
         bridge.poll(running) { snaps, denied in
-            Task { @MainActor [weak self] in self?.apply(snaps, denied: denied) }
+            Task { @MainActor [weak self] in
+                self?.apply(snaps, denied: denied)
+                self?.schedulePolling(appRunning: true)
+            }
         }
     }
 
