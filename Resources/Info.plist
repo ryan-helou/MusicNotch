@@ -17,7 +17,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.6.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>0.6.0</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
@@ -26,5 +26,15 @@
 	<string>Music Notch reads what is playing in Spotify and Music and sends play, pause, next and previous.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/ryan-helou/MusicNotch/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>9+FGsPjLvEzwveP/BjC5CWO7ZSyeyybMgWfxAd1hgaw=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 </dict>
 </plist>

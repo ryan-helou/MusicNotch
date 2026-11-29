@@ -312,6 +312,7 @@ struct SettingsView: View {
                 LaunchAtLoginRow()
                 ToggleRow("Menu bar icon", caption: "Hidden? Open the app again to get here",
                           isOn: $settings.showMenuBarIcon)
+                UpdatesRow()
             }
             GlassCard("Music source", icon: "music.note") {
                 PillPicker(selection: $settings.source,
@@ -764,6 +765,16 @@ private struct LaunchAtLoginRow: View {
             }
             enabled = SMAppService.mainApp.status == .enabled
         }))
+    }
+}
+
+private struct UpdatesRow: View {
+    @ObservedObject private var updater = Updater.shared
+
+    var body: some View {
+        ToggleRow("Update automatically", caption: "Version \(updater.version). Installs when no music is playing",
+                  isOn: $updater.automaticallyUpdates)
+        GlassButton("Check for updates", icon: "arrow.down.circle") { updater.checkForUpdates() }
     }
 }
 

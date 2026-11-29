@@ -26,6 +26,7 @@ Every part of it is yours to change: 9 one-click presets, your own saved setups,
 - Presets that set up everything at once (Classic, Glass, Aurora, Minimal, Neon, Soft, Focus, Party, Studio), plus your own saved setups, in a glass settings window with a live preview
 - Optional volume slider (music app or whole Mac), plus scroll on the island to change volume
 - Fully customizable: colors, size, roundness, fonts, animation speed and bounce, hover or click to open, delays, what shows in each state, which display, which music app
+- Updates itself: checks once a day and installs new versions when no music is playing
 - No Dock icon; an optional menu bar icon for Settings and Quit
 
 Work in progress. More widgets are coming to the island.

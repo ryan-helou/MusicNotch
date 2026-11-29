@@ -4,10 +4,18 @@ import PackageDescription
 let package = Package(
     name: "MusicNotch",
     platforms: [.macOS(.v14)],
+    dependencies: [
+        // Auto-updates. build.sh copies Sparkle.framework into Contents/Frameworks.
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
+    ],
     targets: [
         .executableTarget(
             name: "MusicNotch",
-            path: "Sources/MusicNotch"
+            dependencies: [.product(name: "Sparkle", package: "Sparkle")],
+            path: "Sources/MusicNotch",
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
+            ]
         ),
         .testTarget(
             name: "MusicNotchTests",

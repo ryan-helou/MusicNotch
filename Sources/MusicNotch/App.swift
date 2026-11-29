@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         SettingsWindowController.shared.player = player
+        Updater.shared.player = player
         notch = NotchWindowController(player: player)
         player.start()
         setUpStatusItem()
@@ -49,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Music Notch")
         let menu = NSMenu()
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Check for Updates…", action: #selector(Updater.checkForUpdates),
+                     keyEquivalent: "").target = Updater.shared
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Music Notch", action: #selector(quit), keyEquivalent: "q").target = self
         item.menu = menu
