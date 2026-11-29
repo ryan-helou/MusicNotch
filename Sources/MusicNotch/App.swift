@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import Combine
 
 @main
@@ -24,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notch = NotchWindowController(player: player)
         player.start()
         setUpStatusItem()
+        enableLaunchAtLoginOnFirstRun()
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -56,6 +58,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Settings.shared.objectWillChange.receive(on: RunLoop.main)
             .sink { [weak self] in self?.statusItem?.isVisible = Settings.shared.showMenuBarIcon }
             .store(in: &bag)
+    }
+
+    /// A notch app should come back after a restart, so turn on launch at login once, on the
+    /// first run. After that it's the user's call (Settings, General).
+    private func enableLaunchAtLoginOnFirstRun() {
+        let key = "didSetUpLaunchAtLogin"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
     }
 
     @objc private func openSettings() {
