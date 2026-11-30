@@ -67,7 +67,12 @@ gh release create "$TAG" "$ZIP" dist/appcast.xml --title "Music Notch $TAG" --no
 
 curl -sfL -o /tmp/musicnotch-check.zip "$URL"
 [[ "$(shasum -a 256 < /tmp/musicnotch-check.zip)" == "$(shasum -a 256 < "$ZIP")" ]] || { echo "Download mismatch"; exit 1; }
-curl -sfL https://github.com/ryan-helou/MusicNotch/releases/latest/download/appcast.xml | grep -q "<sparkle:version>$VERSION<" \
-  || { echo "The latest appcast doesn't show $VERSION"; exit 1; }
+# GitHub's "latest" link can lag a few seconds behind a new release.
+for attempt in $(seq 1 12); do
+  curl -sfL "https://github.com/ryan-helou/MusicNotch/releases/latest/download/appcast.xml?$attempt" \
+    | grep -q "<sparkle:version>$VERSION<" && break
+  [[ $attempt == 12 ]] && { echo "The latest appcast doesn't show $VERSION"; exit 1; }
+  sleep 5
+done
 echo "Released $TAG: $URL"
 echo "sha256 $(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
