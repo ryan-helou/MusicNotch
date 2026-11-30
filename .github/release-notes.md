@@ -1,7 +1,6 @@
-## What's new in 0.7.0
+## What's new in 0.7.1
 
-- **Updates itself.** Music Notch now checks for new versions once a day and installs them when no music is playing, so this is the last update you'll install by hand. Turn it off or check now in Settings → General, or from the menu bar icon.
-- **Much lighter on battery.** It only checks the music app often while a song is playing. With music paused it uses about 17× less CPU, and Spotify does less work too.
+- **Stays off your menu bar icons.** On Macs without a notch, a full menu bar reaches past the middle of the screen, and the island used to sit on top of those icons. Now it narrows, or moves left, so every icon stays visible and clickable.
 
 **Install:** download `MusicNotch-*.zip` below, unzip, drag **Music Notch** to Applications and open it. Or with Homebrew:
 
