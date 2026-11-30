@@ -390,12 +390,18 @@ final class NowPlayingModel: ObservableObject {
     }
 }
 
-/// Picks the colour that best represents a cover: the most vivid of its pixels, brightened
-/// so it reads on black. Grey covers fall back to white.
+/// Picks the colour that best represents a cover: the hue family that covers the most of it
+/// (weighted by how vivid each pixel is), not the single most vivid pixel, so a small bright
+/// detail doesn't win over the cover's real colour. Brightened so it reads on black.
+/// Grey covers fall back to white.
 enum Palette {
     static func vividColor(of image: NSImage) -> NSColor {
         guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return .white }
-        let side = 16
+        return vividColor(of: cg)
+    }
+
+    static func vividColor(of cg: CGImage) -> NSColor {
+        let side = 24
         var px = [UInt8](repeating: 0, count: side * side * 4)
         guard let ctx = CGContext(data: &px, width: side, height: side, bitsPerComponent: 8,
                                   bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
@@ -404,17 +410,33 @@ enum Palette {
         ctx.interpolationQuality = .medium
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
 
-        var best: (score: CGFloat, h: CGFloat, s: CGFloat, b: CGFloat) = (0, 0, 0, 0)
+        // 18 hue families of 20°. Each keeps its total weight and a weighted average colour.
+        struct Bin { var weight: CGFloat = 0; var x: CGFloat = 0; var y: CGFloat = 0; var s: CGFloat = 0; var b: CGFloat = 0 }
+        var bins = [Bin](repeating: Bin(), count: 18)
         for i in stride(from: 0, to: px.count, by: 4) {
             let c = NSColor(red: CGFloat(px[i]) / 255, green: CGFloat(px[i + 1]) / 255,
                             blue: CGFloat(px[i + 2]) / 255, alpha: 1)
             var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-            guard b > 0.2 else { continue }
-            let score = s * s * b
-            if score > best.score { best = (score, h, s, b) }
+            guard s > 0.2, b > 0.22 else { continue }
+            let w = s * s * b
+            let k = min(Int(h * 18), 17)
+            // Hue is circular, so average it as an angle.
+            bins[k].weight += w
+            bins[k].x += cos(h * 2 * .pi) * w; bins[k].y += sin(h * 2 * .pi) * w
+            bins[k].s += s * w; bins[k].b += b * w
         }
-        guard best.s > 0.22 else { return .white }
-        return NSColor(hue: best.h, saturation: min(best.s, 0.85), brightness: max(best.b, 0.9), alpha: 1)
+        // Neighbouring families blur together (orange next to red), so score each with its neighbours.
+        let scored = bins.indices.map { k in
+            (k, bins[k].weight + 0.5 * (bins[(k + 17) % 18].weight + bins[(k + 1) % 18].weight))
+        }
+        guard let (best, _) = scored.max(by: { $0.1 < $1.1 }), bins[best].weight > 0 else { return .white }
+        let bin = bins[best]
+        // Too little colour overall: a grey or black-and-white cover.
+        guard bin.weight > CGFloat(side * side) * 0.012 else { return .white }
+        var hue = atan2(bin.y, bin.x) / (2 * .pi)
+        if hue < 0 { hue += 1 }
+        let sat = bin.s / bin.weight, bright = bin.b / bin.weight
+        return NSColor(hue: hue, saturation: min(max(sat, 0.45), 0.85), brightness: max(bright, 0.9), alpha: 1)
     }
 }

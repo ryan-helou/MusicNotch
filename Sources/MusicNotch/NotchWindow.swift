@@ -18,10 +18,15 @@ enum Layout {
 
     /// Whether the island's screen has a real camera notch. Without one there's no dead band to skip.
     static var hasCamera = false
+    /// Without a notch, the island floats just below the top edge as its own capsule instead of
+    /// pretending to be a notch (fake notches on notchless screens look wrong).
+    static var floating: Bool { !hasCamera }
+    static let floatGap: CGFloat = 4
 
     /// Where the open player's content starts: below the camera on a notched Mac, near the top otherwise.
-    static func contentTop(_ notchHeight: CGFloat) -> CGFloat { hasCamera ? notchHeight + 6 : 12 }
-    static let padding: CGFloat = 22
+    static func contentTop(_ notchHeight: CGFloat) -> CGFloat { hasCamera ? notchHeight + 6 : padding }
+    /// Floating panels use one margin all the way round, so the cover sits evenly in its corner.
+    static var padding: CGFloat { floating ? 18 : 22 }
     static let barsWidth: CGFloat = 18
 
     static func wing(notchHeight h: CGFloat) -> CGFloat { h + 6 }
@@ -30,11 +35,20 @@ enum Layout {
         hasTrack && (settings.collapsedCover || settings.collapsedBars)
     }
 
-    static func radii(_ mode: IslandMode) -> (top: CGFloat, bottom: CGFloat) {
+    /// `top` is the concave shoulder where a notch meets the bezel (none when floating),
+    /// `cap` the convex top corners of a floating island, `bottom` the bottom corners.
+    static func radii(_ mode: IslandMode, height: CGFloat = 24) -> (top: CGFloat, bottom: CGFloat, cap: CGFloat) {
+        if floating {
+            switch mode {
+            case .collapsed: return (0, height / 2, height / 2)  // a capsule
+            case .peek: return (0, 16 * settings.roundness, height / 2)
+            case .expanded: return (0, 30 * settings.roundness, 24 * settings.roundness)
+            }
+        }
         switch mode {
-        case .collapsed: (6, 10)
-        case .peek: (8, 16 * settings.roundness)
-        case .expanded: (14, 32 * settings.roundness)
+        case .collapsed: return (6, 10, 0)
+        case .peek: return (8, 16 * settings.roundness, 0)
+        case .expanded: return (14, 32 * settings.roundness, 0)
         }
     }
 
@@ -192,9 +206,9 @@ final class NotchWindowController {
     func reposition() {
         guard let target = targetScreen() else { return }
         screen = target
-        var notch = Self.notchSize(of: target, widthPercent: settings.pillWidthPercent)
         let notched = target.safeAreaInsets.top > 0
         Layout.hasCamera = notched
+        var notch = Self.notchSize(of: target, widthPercent: settings.pillWidthPercent)
         if state.hasNotch != notched { state.hasNotch = notched }
 
         // A real notch has nothing beside it to collide with. A drawn island does: keep the
@@ -267,21 +281,23 @@ final class NotchWindowController {
         let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
         // A share of the screen, so it looks the same size on a laptop and on an ultrawide.
         let width = max(0, screen.frame.width * widthPercent / 100)
-        return CGSize(width: width, height: max(menuBar, 24))
+        // Floating: a capsule sitting inside the menu bar with a small gap above and below.
+        return CGSize(width: width, height: max(menuBar, 24) - 2 * Layout.floatGap)
     }
 
     /// The on-screen rect the island occupies in a mode (AppKit coordinates, origin bottom-left).
     private func islandRect(_ mode: IslandMode) -> CGRect {
         guard let screen else { return .zero }
         let size = Layout.size(mode, notch: state.notchSize, hasTrack: player.track != nil)
-        return CGRect(x: centerX - size.width / 2, y: screen.frame.maxY - size.height,
+        let gap = Layout.floating ? Layout.floatGap : 0
+        return CGRect(x: centerX - size.width / 2, y: screen.frame.maxY - gap - size.height,
                       width: size.width, height: size.height)
     }
 
     /// Where the closed island reacts. A little taller so slamming the cursor into the top edge counts.
     private var hotRect: CGRect {
         var r = islandRect(state.mode == .peek ? .peek : .collapsed).insetBy(dx: -4, dy: 0)
-        r.size.height += 2
+        r.size.height += 2 + (Layout.floating ? Layout.floatGap : 0)  // up to the very top edge
         return r
     }
 
