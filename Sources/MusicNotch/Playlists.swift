@@ -27,8 +27,11 @@ final class PlaylistAdder: ObservableObject {
 
     @Published var musicTarget: PlaylistRef? = load("playlistTarget.music") { didSet { save("playlistTarget.music", musicTarget) } }
     @Published var spotifyTarget: PlaylistRef? = load("playlistTarget.spotify") { didSet { save("playlistTarget.spotify", spotifyTarget) } }
-    /// Track IDs added this session, per playlist, so the button shows a tick and doesn't add twice.
-    @Published private(set) var added: Set<String> = []
+    /// What's known to be in each target playlist ("playlistID|trackID"), so the button shows a
+    /// tick for songs already there, even ones added before this launch.
+    @Published private(set) var inPlaylist: Set<String> = []
+    /// Spotify playlists whose contents have been read, so each is read once.
+    private var loadedSpotify: Set<String> = []
 
     let spotify = SpotifyAuth()
     private let queue = DispatchQueue(label: "MusicNotch.playlists", qos: .userInitiated)
@@ -39,16 +42,41 @@ final class PlaylistAdder: ObservableObject {
 
     func isAdded(_ track: Track, source: Source) -> Bool {
         guard let t = target(for: source) else { return false }
-        return added.contains(t.id + "|" + track.id)
+        return inPlaylist.contains(t.id + "|" + track.id)
     }
 
-    func add(_ track: Track, source: Source) async throws {
+    /// Adds the song, or takes it back out if it's already there.
+    func toggle(_ track: Track, source: Source) async throws {
+        guard let t = target(for: source) else { return }
+        let key = t.id + "|" + track.id
+        if inPlaylist.contains(key) {
+            switch source {
+            case .spotify: try await spotify.removeFromPlaylist(t.id, uri: track.id)
+            case .music: try await musicRemove(track.id, from: t.id)
+            }
+            inPlaylist.remove(key)
+        } else {
+            switch source {
+            case .spotify: try await spotify.addToPlaylist(t.id, uri: track.id)
+            case .music: try await musicAdd(to: t.id)
+            }
+            inPlaylist.insert(key)
+        }
+    }
+
+    /// Finds out whether the song is already in the target playlist. Quiet on failure: the
+    /// button just shows +, and a real error surfaces when it's clicked.
+    func checkMembership(_ track: Track, source: Source) async {
         guard let t = target(for: source) else { return }
         switch source {
-        case .spotify: try await spotify.addToPlaylist(t.id, uri: track.id)
-        case .music: try await musicAdd(to: t.id)
+        case .spotify:
+            guard !loadedSpotify.contains(t.id), let uris = try? await spotify.playlistURIs(t.id) else { return }
+            loadedSpotify.insert(t.id)
+            inPlaylist.formUnion(uris.map { t.id + "|" + $0 })
+        case .music:
+            let key = t.id + "|" + track.id
+            if (try? await musicContains(track.id, in: t.id)) == true { inPlaylist.insert(key) } else { inPlaylist.remove(key) }
         }
-        added.insert(t.id + "|" + track.id)
     }
 
     func playlists(for source: Source) async throws -> [PlaylistRef] {
@@ -83,6 +111,25 @@ final class PlaylistAdder: ObservableObject {
         _ = try await runScript("""
         tell application "Music"
           duplicate current track to (first user playlist whose persistent ID is "\(id)")
+        end tell
+        """)
+    }
+
+    private func musicContains(_ trackID: String, in playlistID: String) async throws -> Bool {
+        let (p, t) = (playlistID.replacingOccurrences(of: "\"", with: ""), trackID.replacingOccurrences(of: "\"", with: ""))
+        return try await runScript("""
+        tell application "Music"
+          return exists (some track of (first user playlist whose persistent ID is "\(p)") whose persistent ID is "\(t)")
+        end tell
+        """) == "true"
+    }
+
+    /// Removes it from the playlist only; it stays in your library.
+    private func musicRemove(_ trackID: String, from playlistID: String) async throws {
+        let (p, t) = (playlistID.replacingOccurrences(of: "\"", with: ""), trackID.replacingOccurrences(of: "\"", with: ""))
+        _ = try await runScript("""
+        tell application "Music"
+          delete (every track of (first user playlist whose persistent ID is "\(p)") whose persistent ID is "\(t)")
         end tell
         """)
     }
@@ -287,6 +334,26 @@ final class SpotifyAuth: ObservableObject {
                 if owner == me || (item["collaborative"] as? Bool) == true {
                     out.append(PlaylistRef(id: id, name: name))
                 }
+            }
+            path = (page["next"] as? String).map { $0.replacingOccurrences(of: "https://api.spotify.com/v1", with: "") }
+        }
+        return out
+    }
+
+    func removeFromPlaylist(_ playlistID: String, uri: String) async throws {
+        _ = try await api("DELETE", "/playlists/\(playlistID)/items", body: ["items": [["uri": uri]]])
+    }
+
+    /// Every song URI in a playlist you own or collaborate on.
+    func playlistURIs(_ playlistID: String) async throws -> [String] {
+        var out: [String] = []
+        var path: String? = "/playlists/\(playlistID)/items?limit=50&fields=next,items(item(uri),track(uri))"
+        while let p = path, out.count < 5000 {
+            let page = try await api("GET", p)
+            for entry in page["items"] as? [[String: Any]] ?? [] {
+                // `item` since Feb 2026; `track` before.
+                let item = (entry["item"] as? [String: Any]) ?? (entry["track"] as? [String: Any])
+                if let uri = item?["uri"] as? String { out.append(uri) }
             }
             path = (page["next"] as? String).map { $0.replacingOccurrences(of: "https://api.spotify.com/v1", with: "") }
         }

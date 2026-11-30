@@ -305,7 +305,8 @@ private struct ExpandedContent: View {
     }
 }
 
-/// Adds the playing song to the playlist picked in Settings. Hidden until one is picked.
+/// Adds the playing song to the playlist picked in Settings, or takes it back out when it's
+/// already there (the tick). Hidden until a playlist is picked.
 private struct AddToPlaylistButton: View {
     let track: Track
     let source: Source
@@ -317,10 +318,10 @@ private struct AddToPlaylistButton: View {
         if let target = adder.target(for: source) {
             let done = adder.isAdded(track, source: source)
             Button {
-                guard !busy, !done else { return }
+                guard !busy else { return }
                 busy = true; failure = nil
                 Task {
-                    do { try await adder.add(track, source: source) } catch { failure = error.localizedDescription }
+                    do { try await adder.toggle(track, source: source) } catch { failure = error.localizedDescription }
                     busy = false
                     if failure != nil {
                         try? await Task.sleep(for: .seconds(3))
@@ -342,8 +343,9 @@ private struct AddToPlaylistButton: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .help(failure ?? (done ? "Added to \(target.name)" : "Add to \(target.name)"))
+            .help(failure ?? (done ? "In \(target.name). Click to remove" : "Add to \(target.name)"))
             .animation(.snappy, value: done)
+            .task(id: target.id + "|" + track.id) { await adder.checkMembership(track, source: source) }
         }
     }
 }
