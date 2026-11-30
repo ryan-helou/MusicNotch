@@ -1,6 +1,8 @@
-## What's new in 0.7.2
+## What's new in 0.8.0
 
-- **Always centred.** On Macs without a notch, the island stays in the exact middle of the menu bar. When menu bar icons get close, it narrows so it stops short of them, instead of sliding sideways as 0.7.1 did. If your icons reach past the middle, hide a few (⌘-drag them off the menu bar) to give the island room.
+- **Add to playlist.** A + in the open player adds the song to a playlist you pick in Settings → General. Click the ✓ to take it back out. Works with Apple Music right away; Spotify needs a free developer app of your own (Settings walks you through it, 2 minutes).
+- **A better-looking island.** On Macs without a notch it now floats as its own capsule instead of pretending to be a notch. The open player glows with the song's own cover, blurred and slowly drifting. Smoother corners, colours that match the cover, and a calmer paused state.
+- **Never covers your menu bar icons.** It stays centred when there's room and steps aside only when the menu bar is full, so icons like the green camera light are never hidden.
 
 **Install:** download `MusicNotch-*.zip` below, unzip, drag **Music Notch** to Applications and open it. Or with Homebrew:
 

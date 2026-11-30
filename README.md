@@ -17,9 +17,10 @@ Every part of it is yours to change: 9 one-click presets, your own saved setups,
 
 - Album art, song and artist from Spotify or Apple Music
 - Previous, play/pause and next right from the notch
+- Add the playing song to a playlist you choose (Apple Music or Spotify), and click again to remove it
 - Live progress bar
 - Click the album art to jump to the app
-- Works on Macs without a notch too (a black island at the top of the screen)
+- Works on Macs without a notch too (a floating island at the top of the screen)
 - Peeks the new song's name when the track changes
 - Drag the progress bar to seek
 - Solid black or frosted Liquid Glass island, tinted by the album cover
