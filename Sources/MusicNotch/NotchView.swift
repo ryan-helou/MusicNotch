@@ -261,6 +261,9 @@ private struct ExpandedContent: View {
                 ControlButton(symbol: "forward.fill", size: 18) { player.send(.next) }
             }
             .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                if let source = player.source { AddToPlaylistButton(track: track, source: source) }
+            }
             .overlay(alignment: .trailing) {
                 Button { SettingsWindowController.shared.show() } label: {
                     Image(systemName: "gearshape.fill")
@@ -299,6 +302,49 @@ private struct ExpandedContent: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 26)
+    }
+}
+
+/// Adds the playing song to the playlist picked in Settings. Hidden until one is picked.
+private struct AddToPlaylistButton: View {
+    let track: Track
+    let source: Source
+    @ObservedObject private var adder = PlaylistAdder.shared
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        if let target = adder.target(for: source) {
+            let done = adder.isAdded(track, source: source)
+            Button {
+                guard !busy, !done else { return }
+                busy = true; failure = nil
+                Task {
+                    do { try await adder.add(track, source: source) } catch { failure = error.localizedDescription }
+                    busy = false
+                    if failure != nil {
+                        try? await Task.sleep(for: .seconds(3))
+                        failure = nil
+                    }
+                }
+            } label: {
+                Group {
+                    if busy {
+                        ProgressView().controlSize(.mini).tint(.white)
+                    } else {
+                        Image(systemName: failure != nil ? "exclamationmark.circle" : done ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(failure != nil ? .orange : .white.opacity(done ? 0.9 : 0.45))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                }
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .help(failure ?? (done ? "Added to \(target.name)" : "Add to \(target.name)"))
+            .animation(.snappy, value: done)
+        }
     }
 }
 

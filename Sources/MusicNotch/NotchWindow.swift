@@ -197,8 +197,8 @@ final class NotchWindowController {
         Layout.hasCamera = notched
         if state.hasNotch != notched { state.hasNotch = notched }
 
-        // A real notch has nothing beside it to collide with. A drawn island does: shrink the
-        // closed one so it stops short of the menu bar icons, keeping it centred.
+        // A real notch has nothing beside it to collide with. A drawn island does: keep the
+        // closed one off the menu bar icons (centred whenever they leave room).
         var center = target.frame.midX
         if !notched, let iconsStart = Self.menuBarIconsMinX(on: target) {
             let fit = Self.fit(center: center, notchWidth: notch.width,
@@ -218,14 +218,16 @@ final class NotchWindowController {
         centerX = frame.midX  // the island is drawn in the middle of its window
     }
 
-    /// Keeps the closed island dead centre and narrows its middle so it ends before `limit`.
-    /// It never moves sideways: when even no middle doesn't clear the icons, it stays centred
-    /// at its smallest. `extra` is its width with no middle.
+    /// Keeps the closed island dead centre, narrowing its middle so it ends before `limit`.
+    /// Only when even no middle won't clear the icons does it step left, just far enough, so it
+    /// never covers one (like the green camera indicator during a call). Back to centre once
+    /// there's room again. `extra` is its width with no middle.
     nonisolated static func fit(center: CGFloat, notchWidth: CGFloat, extra: CGFloat, limit: CGFloat)
         -> (center: CGFloat, notchWidth: CGFloat) {
         let room = 2 * (limit - center) - extra  // widest middle that still clears `limit`
         if room >= notchWidth { return (center, notchWidth) }
-        return (center, max(room, 0))
+        if room >= 0 { return (center, room) }
+        return (limit - extra / 2, 0)
     }
 
     /// Left edge of the menu bar icons (status items) on a screen, in AppKit coordinates.

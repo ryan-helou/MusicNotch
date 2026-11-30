@@ -327,6 +327,9 @@ struct SettingsView: View {
                 .font(.system(size: 13))
             }
         } right: {
+            GlassCard("Add to playlist", icon: "text.badge.plus") {
+                PlaylistSettings()
+            }
             GlassCard("About", icon: "info.circle") {
                 HStack(spacing: 12) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
@@ -776,6 +779,119 @@ private struct UpdatesRow: View {
     var body: some View {
         ToggleRow("Update automatically", caption: "Installs new versions when no music is playing",
                   isOn: $updater.automaticallyUpdates)
+    }
+}
+
+/// Pick where the + button in the open player sends songs, per music app.
+private struct PlaylistSettings: View {
+    @ObservedObject private var adder = PlaylistAdder.shared
+    @ObservedObject private var spotify = PlaylistAdder.shared.spotify
+    @State private var showHelp = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("A + button in the open player adds the song to the playlist you pick here.")
+                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                .fixedSize(horizontal: false, vertical: true)
+
+            sectionTitle("Spotify")
+            if spotify.isConnected {
+                HStack {
+                    Text("Connected as \(spotify.accountName ?? "you")").font(.system(size: 12.5))
+                        .foregroundStyle(.white.opacity(0.7))
+                    Spacer()
+                    Button("Disconnect") { spotify.disconnect() }.buttonStyle(.link).font(.system(size: 12))
+                }
+                PlaylistPicker(source: .spotify, selection: $adder.spotifyTarget)
+            } else {
+                TextField("Spotify client ID", text: $spotify.clientID)
+                    .textFieldStyle(.roundedBorder).font(.system(size: 12.5, design: .monospaced))
+                HStack {
+                    GlassButton(spotify.connecting ? "Waiting for browser…" : "Connect Spotify",
+                                icon: "link") { spotify.connect() }
+                        .disabled(spotify.connecting)
+                    Button(showHelp ? "Hide steps" : "How do I get one?") {
+                        withAnimation(.snappy) { showHelp.toggle() }
+                    }
+                    .buttonStyle(.link).font(.system(size: 12))
+                }
+                if showHelp { help }
+            }
+            if let error = spotify.lastError {
+                Text(error).font(.system(size: 11.5)).foregroundStyle(.orange)
+            }
+
+            sectionTitle("Apple Music")
+            PlaylistPicker(source: .music, selection: $adder.musicTarget)
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.system(size: 13, weight: .semibold))
+    }
+
+    private var help: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Spotify only lets apps edit playlists through a free developer app of your own (needs Premium):")
+            Text("1. Open developer.spotify.com/dashboard and click Create app.")
+            Text("2. Any name. Redirect URI: \(SpotifyAuth.redirectURI)")
+            Text("3. Tick Web API, save, then copy the Client ID here.")
+            HStack {
+                Button("Open the dashboard") {
+                    NSWorkspace.shared.open(URL(string: "https://developer.spotify.com/dashboard")!)
+                }
+                Button("Copy redirect URI") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(SpotifyAuth.redirectURI, forType: .string)
+                }
+            }
+            .buttonStyle(.link)
+        }
+        .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6))
+        .textSelection(.enabled)
+    }
+}
+
+/// A menu of the playlists you can add to in one app, loaded when shown.
+private struct PlaylistPicker: View {
+    let source: Source
+    @Binding var selection: PlaylistRef?
+    @State private var playlists: [PlaylistRef] = []
+    @State private var note: String?
+    @State private var loading = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Picker("Playlist", selection: $selection) {
+                    Text("None (hide the button)").tag(PlaylistRef?.none)
+                    // Keep the saved choice listed even before the list loads.
+                    if let s = selection, !playlists.contains(s) { Text(s.name).tag(PlaylistRef?.some(s)) }
+                    ForEach(playlists) { Text($0.name).tag(PlaylistRef?.some($0)) }
+                }
+                .font(.system(size: 13))
+                Button { load() } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.borderless).help("Reload playlists").disabled(loading)
+            }
+            if let note { Text(note).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.5)) }
+        }
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        guard source.isRunning || source == .spotify else {
+            note = "Open Music to list its playlists"; return
+        }
+        loading = true
+        Task {
+            do {
+                playlists = try await PlaylistAdder.shared.playlists(for: source)
+                note = playlists.isEmpty ? "No playlists you can add to" : nil
+            } catch {
+                note = error.localizedDescription
+            }
+            loading = false
+        }
     }
 }
 

@@ -14,10 +14,10 @@ final class MenuBarFitTests: XCTestCase {
         XCTAssertLessThanOrEqual(f.center + (f.notchWidth + 84) / 2, 830)
     }
 
-    func testStaysCentredAtItsSmallestWhenIconsReachPastTheMiddle() {
+    func testStepsLeftOnlyWhenIconsReachPastTheMiddle() {
         // This MacBook Air: icons start at 682, left of the screen's middle (720).
         let f = NotchWindowController.fit(center: 720, notchWidth: 170, extra: 84, limit: 676)
-        XCTAssertEqual(f.center, 720)
         XCTAssertEqual(f.notchWidth, 0)
+        XCTAssertEqual(f.center + 84 / 2, 676)  // right edge just left of the icons, no further
     }
 }
