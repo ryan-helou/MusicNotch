@@ -99,6 +99,9 @@ final class NotchWindowController {
     private var peekWork: DispatchWorkItem?
     /// Dev aid for screenshots; lets go by itself after a few seconds so it can't get stuck.
     private var pinExpanded = CommandLine.arguments.contains("--pin-expanded")
+    /// Where the island is centred. The screen's middle, unless menu bar icons are in the way.
+    private var centerX: CGFloat = 0
+    private var menuBarTimer: Timer?
 
     init(player: NowPlayingModel) {
         self.player = player
@@ -155,6 +158,26 @@ final class NotchWindowController {
         settings.objectWillChange.receive(on: RunLoop.main)
             .sink { [weak self] in self?.reposition() }
             .store(in: &bag)
+        player.$track.map { $0 != nil }.removeDuplicates().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.reposition() }
+            .store(in: &bag)
+
+        // Menu bar icons come and go with apps (and with the space they get), so keep checking.
+        // Listing windows is cheap, and nothing moves unless the icons actually did.
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+                     NSWorkspace.didActivateApplicationNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    MainActor.assumeIsolated { self?.reposition() }
+                }
+            }
+        }
+        let timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reposition() }
+        }
+        timer.tolerance = 3
+        menuBarTimer = timer
     }
 
     func targetScreen() -> NSScreen? {
@@ -169,16 +192,70 @@ final class NotchWindowController {
     func reposition() {
         guard let target = targetScreen() else { return }
         screen = target
-        let notch = Self.notchSize(of: target, widthPercent: settings.pillWidthPercent)
-        if state.notchSize != notch { state.notchSize = notch }
+        var notch = Self.notchSize(of: target, widthPercent: settings.pillWidthPercent)
         let notched = target.safeAreaInsets.top > 0
         Layout.hasCamera = notched
         if state.hasNotch != notched { state.hasNotch = notched }
 
+        // A real notch has nothing beside it to collide with. A drawn island does: keep the
+        // closed one off the menu bar icons, so they stay clickable and hovering them doesn't
+        // open the player.
+        var center = target.frame.midX
+        if !notched, let iconsStart = Self.menuBarIconsMinX(on: target) {
+            let fit = Self.fit(center: center, notchWidth: notch.width,
+                               extra: Layout.size(.collapsed, notch: CGSize(width: 0, height: notch.height),
+                                                  hasTrack: player.track != nil).width,
+                               limit: iconsStart - 6)
+            notch.width = fit.notchWidth
+            center = fit.center
+        }
+        if state.notchSize != notch { state.notchSize = notch }
+        centerX = center
+
         let size = Layout.windowSize(notch: notch)
-        let frame = CGRect(x: target.frame.midX - size.width / 2, y: target.frame.maxY - size.height,
-                           width: size.width, height: size.height)
+        let x = min(max(center - size.width / 2, target.frame.minX), target.frame.maxX - size.width)
+        let frame = CGRect(x: x, y: target.frame.maxY - size.height, width: size.width, height: size.height)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
+        centerX = frame.midX  // the island is drawn in the middle of its window
+    }
+
+    /// Fits the closed island left of `limit`: first by narrowing its middle, then, once there's
+    /// no middle left, by moving it left. `extra` is its width with no middle.
+    nonisolated static func fit(center: CGFloat, notchWidth: CGFloat, extra: CGFloat, limit: CGFloat)
+        -> (center: CGFloat, notchWidth: CGFloat) {
+        let room = 2 * (limit - center) - extra  // widest middle that still clears `limit`
+        if room >= notchWidth { return (center, notchWidth) }
+        if room >= 0 { return (center, room) }
+        return (limit - extra / 2, 0)
+    }
+
+    /// Left edge of the menu bar icons (status items) on a screen, in AppKit coordinates.
+    /// Window bounds need no Screen Recording permission, only titles would.
+    static func menuBarIconsMinX(on screen: NSScreen) -> CGFloat? {
+        guard let primary = NSScreen.screens.first,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]]
+        else { return nil }
+        let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
+        let ownPID = Int(ProcessInfo.processInfo.processIdentifier)
+        // The menu bar strip of this screen, in window-list coordinates (origin top-left of the primary screen).
+        let top = primary.frame.maxY - screen.frame.maxY
+        let barHeight = max(screen.frame.maxY - screen.visibleFrame.maxY, 24)
+        var minX: CGFloat?
+        for w in list {
+            guard (w[kCGWindowLayer as String] as? Int) == statusLevel,
+                  (w[kCGWindowOwnerPID as String] as? Int) != ownPID,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = b["X"], let y = b["Y"], let width = b["Width"], let height = b["Height"]
+            else { continue }
+            let r = CGRect(x: x, y: y, width: width, height: height)
+            // Icons sit in the strip, on the right-hand part of this screen.
+            guard r.minY >= top - 1, r.maxY <= top + barHeight + 1, r.height < 50,
+                  r.minX >= screen.frame.minX + screen.frame.width * 0.3, r.maxX <= screen.frame.maxX + 1
+            else { continue }
+            minX = min(minX ?? r.minX, r.minX)
+        }
+        return minX
     }
 
     static func notchSize(of screen: NSScreen, widthPercent: Double) -> CGSize {
@@ -196,7 +273,7 @@ final class NotchWindowController {
     private func islandRect(_ mode: IslandMode) -> CGRect {
         guard let screen else { return .zero }
         let size = Layout.size(mode, notch: state.notchSize, hasTrack: player.track != nil)
-        return CGRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
+        return CGRect(x: centerX - size.width / 2, y: screen.frame.maxY - size.height,
                       width: size.width, height: size.height)
     }
 
