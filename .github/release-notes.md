@@ -1,6 +1,6 @@
-## What's new in 0.7.1
+## What's new in 0.7.2
 
-- **Stays off your menu bar icons.** On Macs without a notch, a full menu bar reaches past the middle of the screen, and the island used to sit on top of those icons. Now it narrows, or moves left, so every icon stays visible and clickable.
+- **Always centred.** On Macs without a notch, the island stays in the exact middle of the menu bar. When menu bar icons get close, it narrows so it stops short of them, instead of sliding sideways as 0.7.1 did. If your icons reach past the middle, hide a few (⌘-drag them off the menu bar) to give the island room.
 
 **Install:** download `MusicNotch-*.zip` below, unzip, drag **Music Notch** to Applications and open it. Or with Homebrew:
 
