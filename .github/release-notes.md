@@ -1,3 +1,7 @@
+## What's new in 0.8.1
+
+- **The ✓ now shows for songs already in your playlist**, including ones you added in Spotify itself. Before, it only knew about songs added from Music Notch while the island stayed open long enough.
+
 ## What's new in 0.8.0
 
 - **Add to playlist.** A + in the open player adds the song to a playlist you pick in Settings → General. Click the ✓ to take it back out. Works with Apple Music right away; Spotify needs a free developer app of your own (Settings walks you through it, 2 minutes).
