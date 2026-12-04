@@ -26,12 +26,43 @@ final class PlaylistAdder: ObservableObject {
     static let shared = PlaylistAdder()
 
     @Published var musicTarget: PlaylistRef? = load("playlistTarget.music") { didSet { save("playlistTarget.music", musicTarget) } }
-    @Published var spotifyTarget: PlaylistRef? = load("playlistTarget.spotify") { didSet { save("playlistTarget.spotify", spotifyTarget) } }
+    @Published var spotifyTarget: PlaylistRef? = load("playlistTarget.spotify") {
+        didSet {
+            save("playlistTarget.spotify", spotifyTarget)
+            if let id = spotifyTarget?.id { loadSpotify(id) }
+        }
+    }
     /// What's known to be in each target playlist ("playlistID|trackID"), so the button shows a
     /// tick for songs already there, even ones added before this launch.
     @Published private(set) var inPlaylist: Set<String> = []
-    /// Spotify playlists whose contents have been read, so each is read once.
-    private var loadedSpotify: Set<String> = []
+    /// The last-read contents of each Spotify playlist, kept on disk so the tick is right the
+    /// moment the app starts, before the fresh read lands.
+    private static var cacheFile: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Music Notch", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("playlist-cache.json")
+    }
+
+    private init() {
+        if let data = try? Data(contentsOf: Self.cacheFile),
+           let cached = try? JSONDecoder().decode([String: [String]].self, from: data) {
+            for (playlist, uris) in cached { inPlaylist.formUnion(uris.map { playlist + "|" + $0 }) }
+        }
+    }
+
+    private func saveCache() {
+        var byPlaylist: [String: [String]] = [:]
+        for key in inPlaylist {
+            let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+            if parts.count == 2, parts[1].hasPrefix("spotify:") { byPlaylist[parts[0], default: []].append(parts[1]) }
+        }
+        if let data = try? JSONEncoder().encode(byPlaylist) { try? data.write(to: Self.cacheFile, options: .atomic) }
+    }
+
+    /// Reads of a Spotify playlist's contents: in flight, and when each last finished.
+    private var spotifyLoads: [String: Task<Void, Never>] = [:]
+    private var spotifyLoadedAt: [String: Date] = [:]
 
     let spotify = SpotifyAuth()
     private let queue = DispatchQueue(label: "MusicNotch.playlists", qos: .userInitiated)
@@ -49,6 +80,8 @@ final class PlaylistAdder: ObservableObject {
     func toggle(_ track: Track, source: Source) async throws {
         guard let t = target(for: source) else { return }
         let key = t.id + "|" + track.id
+        // A read that started before this change would undo it when it lands.
+        spotifyLoads[t.id]?.cancel()
         if inPlaylist.contains(key) {
             switch source {
             case .spotify: try await spotify.removeFromPlaylist(t.id, uri: track.id)
@@ -62,6 +95,7 @@ final class PlaylistAdder: ObservableObject {
             }
             inPlaylist.insert(key)
         }
+        if source == .spotify { saveCache() }
     }
 
     /// Finds out whether the song is already in the target playlist. Quiet on failure: the
@@ -70,12 +104,28 @@ final class PlaylistAdder: ObservableObject {
         guard let t = target(for: source) else { return }
         switch source {
         case .spotify:
-            guard !loadedSpotify.contains(t.id), let uris = try? await spotify.playlistURIs(t.id) else { return }
-            loadedSpotify.insert(t.id)
-            inPlaylist.formUnion(uris.map { t.id + "|" + $0 })
+            loadSpotify(t.id)
         case .music:
             let key = t.id + "|" + track.id
             if (try? await musicContains(track.id, in: t.id)) == true { inPlaylist.insert(key) } else { inPlaylist.remove(key) }
+        }
+    }
+
+    /// Reads the whole Spotify playlist in the background. Not tied to the button being on
+    /// screen: a big playlist takes several requests, longer than the island usually stays open.
+    /// Re-read every 2 minutes at most, to catch songs added in the Spotify app.
+    func loadSpotify(_ playlistID: String) {
+        guard spotify.isConnected, spotifyLoads[playlistID] == nil else { return }
+        if let at = spotifyLoadedAt[playlistID], Date().timeIntervalSince(at) < 120 { return }
+        spotifyLoads[playlistID] = Task { [weak self] in
+            guard let self else { return }
+            defer { self.spotifyLoads[playlistID] = nil }
+            guard let uris = try? await self.spotify.playlistURIs(playlistID) else { return }
+            let prefix = playlistID + "|"
+            self.inPlaylist = self.inPlaylist.filter { !$0.hasPrefix(prefix) }
+                .union(uris.map { prefix + $0 })
+            self.spotifyLoadedAt[playlistID] = Date()
+            self.saveCache()
         }
     }
 
@@ -344,20 +394,32 @@ final class SpotifyAuth: ObservableObject {
         _ = try await api("DELETE", "/playlists/\(playlistID)/items", body: ["items": [["uri": uri]]])
     }
 
-    /// Every song URI in a playlist you own or collaborate on.
+    /// Every song URI in a playlist you own or collaborate on. Spotify serves 50 per request,
+    /// so after the first page (which says how many there are) the rest load 8 at a time.
     func playlistURIs(_ playlistID: String) async throws -> [String] {
-        var out: [String] = []
-        var path: String? = "/playlists/\(playlistID)/items?limit=50&fields=next,items(item(uri),track(uri))"
-        while let p = path, out.count < 5000 {
-            let page = try await api("GET", p)
-            for entry in page["items"] as? [[String: Any]] ?? [] {
+        let pageSize = 50
+        func page(_ offset: Int) async throws -> (uris: [String], total: Int) {
+            let json = try await api("GET", "/playlists/\(playlistID)/items?limit=\(pageSize)&offset=\(offset)"
+                                     + "&fields=total,items(item(uri),track(uri))")
+            let uris = (json["items"] as? [[String: Any]] ?? []).compactMap { entry -> String? in
                 // `item` since Feb 2026; `track` before.
                 let item = (entry["item"] as? [String: Any]) ?? (entry["track"] as? [String: Any])
-                if let uri = item?["uri"] as? String { out.append(uri) }
+                return item?["uri"] as? String
             }
-            path = (page["next"] as? String).map { $0.replacingOccurrences(of: "https://api.spotify.com/v1", with: "") }
+            return (uris, json["total"] as? Int ?? uris.count)
         }
-        return out
+        let first = try await page(0)
+        let offsets = Array(stride(from: pageSize, to: min(first.total, 10_000), by: pageSize))
+        var rest: [Int: [String]] = [:]
+        for batch in stride(from: 0, to: offsets.count, by: 8) {
+            try await withThrowingTaskGroup(of: (Int, [String]).self) { group in
+                for offset in offsets[batch..<min(batch + 8, offsets.count)] {
+                    group.addTask { (offset, try await page(offset).uris) }
+                }
+                for try await (offset, uris) in group { rest[offset] = uris }
+            }
+        }
+        return first.uris + offsets.flatMap { rest[$0] ?? [] }
     }
 
     func addToPlaylist(_ playlistID: String, uri: String) async throws {
@@ -425,3 +487,4 @@ private extension Data {
             .replacingOccurrences(of: "=", with: "")
     }
 }
+

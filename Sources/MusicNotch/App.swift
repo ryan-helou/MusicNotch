@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         SettingsWindowController.shared.player = player
         Updater.shared.player = player
+        // Know what's already in the chosen Spotify playlist before the player first opens.
+        if let id = PlaylistAdder.shared.spotifyTarget?.id { PlaylistAdder.shared.loadSpotify(id) }
         notch = NotchWindowController(player: player)
         player.start()
         setUpStatusItem()
