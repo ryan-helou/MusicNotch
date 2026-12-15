@@ -1,3 +1,7 @@
+## What's new in 0.8.2
+
+- **Out of the way when you go fullscreen.** Watching a movie or using any app in fullscreen, the island hides, and comes back when you leave.
+
 ## What's new in 0.8.1
 
 - **The ✓ now shows for songs already in your playlist**, including ones you added in Spotify itself. Before, it only knew about songs added from Music Notch while the island stayed open long enough.

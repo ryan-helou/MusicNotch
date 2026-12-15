@@ -116,6 +116,8 @@ final class NotchWindowController {
     /// Where the island is centred. The screen's middle, unless menu bar icons are in the way.
     private var centerX: CGFloat = 0
     private var menuBarTimer: Timer?
+    /// True while a fullscreen app or video fills the island's screen; the island stays away.
+    private var hiddenForFullscreen = false
 
     init(player: NowPlayingModel) {
         self.player = player
@@ -125,7 +127,8 @@ final class NotchWindowController {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.level = .init(rawValue: NSWindow.Level.mainMenu.rawValue + 3)  // above the menu bar
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        // No .fullScreenAuxiliary: stay out of the way of fullscreen videos and apps.
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         panel.isMovable = false
         panel.hidesOnDeactivate = false
         panel.acceptsMouseMovedEvents = true
@@ -133,7 +136,7 @@ final class NotchWindowController {
         panel.contentView = FirstMouseHostingView(rootView: NotchView(player: player, state: state))
 
         reposition()
-        panel.orderFrontRegardless()
+        if !hiddenForFullscreen { panel.orderFrontRegardless() }
 
         if pinExpanded {
             setMode(.expanded)
@@ -180,7 +183,8 @@ final class NotchWindowController {
         // Listing windows is cheap, and nothing moves unless the icons actually did.
         let ws = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
-                     NSWorkspace.didActivateApplicationNotification] {
+                     NSWorkspace.didActivateApplicationNotification,
+                     NSWorkspace.activeSpaceDidChangeNotification] {
             ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     MainActor.assumeIsolated { self?.reposition() }
@@ -230,6 +234,17 @@ final class NotchWindowController {
         let frame = CGRect(x: x, y: target.frame.maxY - size.height, width: size.width, height: size.height)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         centerX = frame.midX  // the island is drawn in the middle of its window
+
+        let fullscreen = Self.hasFullscreenWindow(on: target)
+        if fullscreen != hiddenForFullscreen {
+            hiddenForFullscreen = fullscreen
+            if fullscreen {
+                setMode(.collapsed)
+                panel.orderOut(nil)
+            } else {
+                panel.orderFrontRegardless()
+            }
+        }
     }
 
     /// Keeps the closed island dead centre, narrowing its middle so it ends before `limit`.
@@ -246,6 +261,27 @@ final class NotchWindowController {
 
     /// Left edge of the menu bar icons (status items) on a screen, in AppKit coordinates.
     /// Window bounds need no Screen Recording permission, only titles would.
+    /// Whether an app window covers the whole screen, menu bar strip included: a fullscreen
+    /// app or video. Ordinary (even zoomed) windows stop below the menu bar.
+    static func hasFullscreenWindow(on screen: NSScreen) -> Bool {
+        guard let primary = NSScreen.screens.first,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        // Window bounds are in top-left-origin coordinates measured from the primary screen.
+        let f = screen.frame
+        let target = CGRect(x: f.minX, y: primary.frame.maxY - f.maxY, width: f.width, height: f.height)
+        let ownPID = Int(ProcessInfo.processInfo.processIdentifier)
+        return list.contains { w in
+            guard (w[kCGWindowLayer as String] as? Int) == 0,
+                  (w[kCGWindowOwnerPID as String] as? Int) != ownPID,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  let rect = CGRect(dictionaryRepresentation: b as CFDictionary)
+            else { return false }
+            return rect.insetBy(dx: -1, dy: -1).contains(target)
+        }
+    }
+
     static func menuBarIconsMinX(on screen: NSScreen) -> CGFloat? {
         guard let primary = NSScreen.screens.first,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
@@ -302,7 +338,7 @@ final class NotchWindowController {
     }
 
     private func mouseMoved() {
-        if pinExpanded { return }
+        if pinExpanded || hiddenForFullscreen { return }
         let mouse = NSEvent.mouseLocation
         if state.isExpanded {
             if islandRect(.expanded).insetBy(dx: -2, dy: -2).contains(mouse) {
@@ -334,6 +370,7 @@ final class NotchWindowController {
     }
 
     private func globalClick(_ event: NSEvent) {
+        if hiddenForFullscreen { return }
         if state.mode == .expanded {
             pinExpanded = false
             setMode(.collapsed)
