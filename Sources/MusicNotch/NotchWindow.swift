@@ -90,7 +90,8 @@ final class NotchState: ObservableObject {
 }
 
 final class NotchPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    // A nonactivating panel can still take keyboard focus when clicked.
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
