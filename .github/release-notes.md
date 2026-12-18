@@ -1,3 +1,7 @@
+## What's new in 0.8.3
+
+- **Keep typing after a playback click.** Skip, play, or pause from the notch while your current window keeps keyboard focus.
+
 ## What's new in 0.8.2
 
 - **Out of the way when you go fullscreen.** Watching a movie or using any app in fullscreen, the island hides, and comes back when you leave.
